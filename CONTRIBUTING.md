@@ -92,6 +92,11 @@ A release is a version tag on `main`. GitHub Actions does the rest.
 
 - **Pre-release:** a tag with a suffix, e.g. `v1.20.0-beta.1`, makes a GitHub pre-release with the
   same files. The install page stays on the last full release.
+- **Tag spelling:** `v1.20.0` or `V1.20.0`. Before v1.20.1 only a lower-case `v` started the
+  workflow, so the `V1.20.0` release got no files at first.
+- **A release with no files** (its tag didn't start the workflow): *Actions > Release > Run
+  workflow*, type the tag (e.g. `V1.20.0`). It builds the tagged commit and adds the files to that
+  release, then updates the install page.
 - **Wrong tag?** If the check fails, delete the tag (`git push --delete origin v1.20.0` and
   `git tag -d v1.20.0`), fix it, and tag again. Re-running a release run replaces its files.
 - **The install page** is `installer/` (`index.html`, `boards.json` for board names and

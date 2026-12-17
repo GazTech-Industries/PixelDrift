@@ -6,7 +6,7 @@ Usage: make_release.py <artifacts dir> <out dir> <tag> <commit sha> <boards.json
 board) that board's files straight in the folder. Each build's firmware-info.json says which board,
 version and chip it is (see publish_firmware.py for why the folder name can't be trusted).
 
-<tag> is the git tag, e.g. v1.20.0, or v1.20.0-beta.1 for a pre-release. The version in it (without
+<tag> is the git tag, e.g. v1.20.0 (or V1.20.0), or v1.20.0-beta.1 for a pre-release. The version in it (without
 the "v" and the "-..." part) must match the version every board was built with (src/main.cpp), so
 a tag on the wrong commit fails here instead of publishing mislabelled files.
 
@@ -29,7 +29,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from publish_firmware import find_builds  # noqa: E402
 
-TAG = re.compile(r"^v(?P<version>\d+\.\d+\.\d+)(?P<pre>-[0-9A-Za-z.-]+)?$")
+TAG = re.compile(r"^[vV](?P<version>\d+\.\d+\.\d+)(?P<pre>-[0-9A-Za-z.-]+)?$")
 
 # PlatformIO's mcu name -> ESP Web Tools' chipFamily
 CHIP_FAMILY = {
