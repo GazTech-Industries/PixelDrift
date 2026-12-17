@@ -663,6 +663,22 @@ Two pre-build scripts run every build:
 
 ## Installing and updating firmware
 
+### From your browser (easiest)
+
+Open the **[PixelDrift install page](https://gaztech-industries.github.io/PixelDrift/)** in Chrome
+or Edge on a computer, pick your board, plug it in over USB and press **Install**. It installs the
+latest release's full image (bootloader, partitions and app). Leave **Erase device** unticked to
+keep the car's settings and profiles. If the board doesn't show up, put it in download mode (hold
+**BOOT**, press **RESET**). Then join the car's Wi-Fi and open http://192.168.4.1.
+
+**Pick the right board.** The SuperMini and PixelDrift PCB builds both run on an ESP32-S3, so the
+installer can't tell them apart and installs whichever you pick. Wi-Fi updates only accept
+firmware for the board the car is running, so moving a car from one board's build to another
+(e.g. SuperMini to PCB) takes one USB install from this page.
+
+Every release's files are also on the repository's
+[Releases](https://github.com/GazTech-Industries/PixelDrift/releases) page.
+
 ### Which file?
 
 | File | What it is | Use it for |
@@ -672,7 +688,9 @@ Two pre-build scripts run every build:
 
 Pick the file for your board: XIAO firmware won't run on a SuperMini, and the Wi-Fi updater
 refuses it.
-The latest build of each board is in the repository's [`firmware/`](firmware/) folder.
+Released versions are on the [Releases](https://github.com/GazTech-Industries/PixelDrift/releases)
+page (`pixeldrift-<board>-v<version>-factory.bin` and `pixeldrift-<board>-v<version>.bin`). The
+latest build of `main`, released or not, is in the repository's [`firmware/`](firmware/) folder.
 
 ### Over USB
 
@@ -857,7 +875,8 @@ tools/build_date.py         build date for "Build Ver"
 tools/web_check.py          laptop soak test of the car's web server
 tools/ota_upload.py         send firmware.bin to a car over Wi-Fi from a laptop
 docs/images/                logo for this README
-.github/workflows/          GitHub Actions build and firmware/ publishing
+.github/workflows/          GitHub Actions: build, firmware/ publishing, releases, install page
+installer/                  the browser install page (GitHub Pages) and boards.json
 firmware/                   latest built .bin files per board (written by CI)
 CONTRIBUTING.md             versioning and CI notes
 ```

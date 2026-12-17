@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Install PixelDrift firmware</title>
+<meta name="description" content="Install PixelDrift, the RC drift car lighting firmware, on an ESP32-S3 board from your browser.">
+<meta name="theme-color" content="#f3f4f5">
+<link rel="icon" href="favicon.ico" sizes="any">
+<link rel="icon" href="icon-192.png" type="image/png">
+<!-- The browser installer for PixelDrift, published on GitHub Pages by
+     .github/workflows/installer-page.yml. That workflow adds release.json (the latest release's
+     boards and files), firmware/ (one ESP Web Tools manifest and full image per board) and
+     esp-web-tools/ (the install button, from its npm package). The look follows the car's own
+     welcome page (ui/welcome.html). -->
+<style>
+:root{--bg:#f3f4f5;--card:#fff;--line:#e3e5e8;--edge:#c9ccd1;--text:#16181b;--dim:#5b6168;--accent:#2f7dff;--green:#00ad14;--warn:#8a5a00;--warnbg:#fff6e0;--bad:#b3261e;--font:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 var(--font)}
+main{max-width:720px;margin:0 auto;padding:28px 20px 48px}
+header{text-align:center;margin-bottom:28px}
+header img{width:min(360px,90%);height:auto;display:block;margin:0 auto 14px}
+h1{margin:0;font-size:24px;line-height:1.25}
+h2{margin:0 0 4px;font-size:18px}
+.sub{margin:6px 0 0;color:var(--dim);font-size:14px}
+.sub a{color:inherit}
+section{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:20px;margin:0 0 16px}
+.step{display:flex;gap:12px;align-items:baseline}
+.num{flex:none;width:26px;height:26px;border-radius:50%;background:var(--text);color:#fff;font:700 14px/26px var(--font);text-align:center}
+.lead{margin:2px 0 14px;color:var(--dim)}
+.boards{display:grid;gap:10px}
+.board{display:flex;gap:12px;align-items:flex-start;padding:14px;border:1.5px solid var(--edge);border-radius:12px;cursor:pointer;background:#fff}
+.board:hover{border-color:#9aa0a8}
+.board input{margin:3px 0 0;width:18px;height:18px;accent-color:var(--accent);flex:none}
+.board.on{border-color:var(--accent);box-shadow:0 0 0 3px rgba(47,125,255,.15)}
+.board b{display:block;font-size:16px}
+.board .what{display:block;margin-top:2px}
+.board .detail{display:block;margin-top:4px;color:var(--dim);font-size:13px}
+.board .env{font:12px ui-monospace,Menlo,Consolas,monospace;color:var(--dim)}
+.note{margin:14px 0 0;padding:10px 12px;border-radius:10px;background:var(--warnbg);color:var(--warn);font-size:14px}
+.note b{color:#5c3c00}
+ul.tips{margin:10px 0 0;padding-left:20px;color:var(--dim);font-size:14px}
+ul.tips li{margin:4px 0}
+.install{margin-top:16px}
+.btn{appearance:none;display:inline-flex;align-items:center;justify-content:center;min-height:52px;padding:0 22px;border-radius:12px;border:1px solid var(--text);background:var(--text);color:#fff;font:600 16px var(--font);cursor:pointer;width:100%}
+.btn:disabled{background:#d4d7db;border-color:#d4d7db;color:#6b7178;cursor:not-allowed}
+.btn:not(:disabled):hover{background:#2b2f35}
+.bad{color:var(--bad)}
+.msg{margin:12px 0 0;font-size:14px}
+table{width:100%;border-collapse:collapse;font-size:14px;margin-top:8px}
+th,td{text-align:left;padding:8px 6px;border-top:1px solid var(--line);vertical-align:top}
+th{color:var(--dim);font-weight:600;border-top:0}
+td a{color:var(--accent);word-break:break-all}
+code{font:600 13px ui-monospace,Menlo,Consolas,monospace}
+footer{text-align:center;color:var(--dim);font-size:13px;margin-top:24px}
+footer a{color:inherit}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <img src="pixeldrift-logo.svg" alt="PixelDrift" width="361" height="96">
+    <h1>Install PixelDrift firmware</h1>
+    <p class="sub" id="relLine">Loading the latest release…</p>
+  </header>
+
+  <p class="msg bad" id="loadErr" hidden>Couldn't load the release list (release.json). Try reloading the page.</p>
+
+  <section id="pick" hidden>
+    <div class="step"><span class="num">1</span><h2>Pick your board</h2></div>
+    <p class="lead">Choose the board that's in the car.</p>
+    <div class="boards" id="boards" role="radiogroup" aria-label="Board"></div>
+    <p class="note" id="sameChip" hidden><b>The installer can't tell these boards apart.</b> They use the same ESP32-S3 chip, so it installs whichever one you pick. The wrong build won't drive the LEDs or the receiver on the right pins. After a USB install, Wi-Fi updates on the car only accept firmware for the board it's running. To move a car to another board's build (e.g. from a SuperMini build to the PCB build), install it here over USB once.</p>
+  </section>
+
+  <section id="flash" hidden>
+    <div class="step"><span class="num">2</span><h2>Plug in and install</h2></div>
+    <p class="lead">Connect the board to this computer with a USB data cable, then press Install and choose its port.</p>
+    <div class="install">
+      <esp-web-install-button id="installer">
+        <button slot="activate" class="btn" id="installBtn" disabled>Pick a board first</button>
+        <span slot="unsupported"><span class="msg bad">This browser can't talk to USB devices. Open this page in <b>Chrome</b> or <b>Edge</b> on a computer (not a phone, Safari or Firefox).</span></span>
+        <span slot="not-allowed"><span class="msg bad">The installer only works when this page is opened over https.</span></span>
+      </esp-web-install-button>
+    </div>
+    <ul class="tips">
+      <li><b>No port listed, or it won't connect?</b> Put the board in download mode: hold <b>BOOT</b>, press and release <b>RESET</b> (or plug in USB while holding BOOT), then let go. Try again.</li>
+      <li><b>Erase device?</b> Leave it unticked to keep the car's saved settings and profiles. Tick it only for a clean start: it wipes everything.</li>
+      <li>When it's done, press <b>RESET</b> on the board (or unplug and plug it in again).</li>
+    </ul>
+  </section>
+
+  <section id="after" hidden>
+    <div class="step"><span class="num">3</span><h2>Set it up from your phone</h2></div>
+    <p class="lead" style="margin-bottom:0">Power the car. Within 30 seconds, join its Wi-Fi network (<b>PixelDrift-</b> followed by up to four letters or digits) and open <b>http://192.168.4.1</b>. Later updates go over Wi-Fi: <i>Settings &gt; Setup &gt; Firmware</i>, with the Wi-Fi update file below.</p>
+  </section>
+
+  <section id="files" hidden>
+    <h2>All files in this release</h2>
+    <p class="lead" style="margin-bottom:0">The full image is what this page installs (flash at <code>0x0</code>). The Wi-Fi update file is the app on its own (the car's Setup page, or flash at <code>0x10000</code>).</p>
+    <table>
+      <thead><tr><th>Board</th><th>Full image (USB)</th><th>Wi-Fi update</th></tr></thead>
+      <tbody id="fileRows"></tbody>
+    </table>
+  </section>
+
+  <footer id="foot"></footer>
+</main>
+
+<script type="module" src="esp-web-tools/install-button.js"></script>
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var boards = [], picked = null, release = null;
+
+  function el(tag, props, kids) {
+    var e = document.createElement(tag);
+    for (var k in props || {}) {
+      if (k === "text") e.textContent = props[k];
+      else if (k === "cls") e.className = props[k];
+      else e.setAttribute(k, props[k]);
+    }
+    (kids || []).forEach(function (c) { if (c) e.appendChild(c); });
+    return e;
+  }
+  function link(href, text) {
+    return href ? el("a", {href: href, text: text}) : el("span", {text: text});
+  }
+  function niceDate(iso) {
+    var p = (iso || "").split("-");
+    return p.length === 3 ? p[2] + "." + p[1] + "." + p[0] : iso;
+  }
+
+  function pick(env) {
+    picked = boards.filter(function (b) { return b.env === env; })[0] || null;
+    Array.prototype.forEach.call(document.querySelectorAll(".board"), function (card) {
+      var on = picked && card.getAttribute("data-env") === picked.env;
+      card.classList.toggle("on", !!on);
+      card.querySelector("input").checked = !!on;
+    });
+    var btn = $("installBtn");
+    if (picked) {
+      $("installer").setAttribute("manifest", picked.manifest);
+      btn.disabled = false;
+      btn.textContent = "Install PixelDrift " + release.version + " for " + picked.name;
+    } else {
+      $("installer").removeAttribute("manifest");
+      btn.disabled = true;
+      btn.textContent = "Pick a board first";
+    }
+  }
+
+  function render(rel) {
+    release = rel;
+    boards = (rel.boards || []).slice().sort(function (a, b) {
+      return (a.order || 99) - (b.order || 99) || (a.env < b.env ? -1 : 1);
+    });
+    var line = "Version " + rel.version + ", built " + niceDate(rel.date);
+    $("relLine").textContent = line + " · ";
+    $("relLine").appendChild(link(rel.releaseUrl, "release notes"));
+
+    var list = $("boards");
+    boards.forEach(function (b) {
+      var input = el("input", {type: "radio", name: "board", value: b.env, "aria-label": b.name});
+      var card = el("label", {cls: "board", "data-env": b.env}, [
+        input,
+        el("span", {}, [
+          el("b", {text: b.name}),
+          b.summary ? el("span", {cls: "what", text: b.summary}) : null,
+          b.detail ? el("span", {cls: "detail", text: b.detail}) : null,
+          el("span", {cls: "env", text: "Build: " + b.env + " · " + b.chipFamily})
+        ])
+      ]);
+      input.addEventListener("change", function () { pick(b.env); });
+      list.appendChild(card);
+
+      $("fileRows").appendChild(el("tr", {}, [
+        el("td", {text: b.name}),
+        el("td", {}, [link(b.factoryUrl, b.factory)]),
+        el("td", {}, [link(b.appUrl, b.app)])
+      ]));
+    });
+
+    // the warning matters when two boards share a chip, which the installer can't tell apart
+    var chips = {};
+    boards.forEach(function (b) { chips[b.chipFamily] = (chips[b.chipFamily] || 0) + 1; });
+    $("sameChip").hidden = !Object.keys(chips).some(function (c) { return chips[c] > 1; });
+
+    ["pick", "flash", "after", "files"].forEach(function (id) { $(id).hidden = false; });
+    if (boards.length === 1) pick(boards[0].env);
+
+    var foot = $("foot");
+    foot.appendChild(document.createTextNode("PixelDrift is open source (GPL-3.0). "));
+    foot.appendChild(link(rel.repoUrl, "Source code and README"));
+    foot.appendChild(document.createTextNode(" · built from " + (rel.commit || "").slice(0, 7)));
+  }
+
+  fetch("release.json", {cache: "no-cache"})
+    .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+    .then(render)
+    .catch(function (e) {
+      console.error("release.json", e);
+      $("relLine").textContent = "";
+      $("loadErr").hidden = false;
+    });
+})();
+</script>
+</body>
+</html>

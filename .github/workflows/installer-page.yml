@@ -1,0 +1,124 @@
+# Publishes the browser install page (installer/) on GitHub Pages, with a release's firmware.
+#
+# The page is https://<owner>.github.io/<repo>/ (for GazTech-Industries/PixelDrift:
+# https://gaztech-industries.github.io/PixelDrift/). It uses ESP Web Tools: pick a board, press
+# Install, choose the USB port, and the browser (Chrome or Edge on a computer) writes the board's
+# full image at 0x0.
+#
+# Runs:
+#   - after each full release, started by release.yml with that release's tag
+#   - when installer/ (the page) changes on main, with the latest full release
+#   - by hand: Actions > Install page > Run workflow (tag blank = latest full release)
+#
+# One-time setup (repo admin): Settings > Pages > Build and deployment > Source: "GitHub Actions".
+# Until that's done the deploy job fails with "Get Pages site failed" / "Not Found".
+#
+# The page and the firmware have to be on the same site: ESP Web Tools fetches the images, and
+# GitHub Release downloads can't be fetched from another site (no CORS). So the site carries the
+# release's -factory.bin files (~1.3 MB per board) next to one manifest per board
+# (build_installer.py). ESP Web Tools itself is copied in from npm (version pinned below), so the
+# page needs no CDN.
+
+name: Install page
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to put on the page, e.g. v1.20.0 (blank = latest full release)"
+        required: false
+        default: ""
+  push:
+    branches:
+      - main
+    paths:
+      - "installer/**"
+      - ".github/workflows/installer-page.yml"
+      - ".github/workflows/build_installer.py"
+
+permissions:
+  contents: read
+
+# one deploy at a time, and a newer one doesn't cancel one already going (GitHub's advice for Pages)
+concurrency:
+  group: installer-page
+  cancel-in-progress: false
+
+env:
+  ESP_WEB_TOOLS_VERSION: "10.5.2"
+
+jobs:
+  build:
+    name: Build the page
+    runs-on: ubuntu-latest
+    outputs:
+      ready: ${{ steps.get.outputs.ready }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - id: get
+        name: Download the release's files
+        run: |
+          tag="${{ inputs.tag }}"
+          if [ -z "$tag" ]; then
+            # latest full release (pre-releases and drafts are skipped)
+            tag=$(gh release view --json tagName -q .tagName 2>/dev/null || true)
+          fi
+          if [ -z "$tag" ]; then
+            echo "::notice title=No release yet::There's no full release to put on the install page, so nothing is published. Push a version tag first (see release.yml)."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "Release $tag"
+          mkdir -p "$RUNNER_TEMP/release"
+          gh release download "$tag" -D "$RUNNER_TEMP/release" -p "*-factory.bin" -p "release.json"
+          ls -l "$RUNNER_TEMP/release"
+          if [ ! -f "$RUNNER_TEMP/release/release.json" ]; then
+            echo "::error title=Release has no release.json::$tag wasn't made by release.yml (or is older than the install page), so the page can't list its boards."
+            exit 1
+          fi
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+      - name: Get ESP Web Tools ${{ env.ESP_WEB_TOOLS_VERSION }}
+        if: steps.get.outputs.ready == 'true'
+        run: |
+          cd "$RUNNER_TEMP"
+          npm pack "esp-web-tools@${ESP_WEB_TOOLS_VERSION}" --silent
+          tar xzf "esp-web-tools-${ESP_WEB_TOOLS_VERSION}.tgz"
+          ls package/dist/web | head
+
+      - name: Put the page together
+        if: steps.get.outputs.ready == 'true'
+        run: |
+          python3 .github/workflows/build_installer.py "$RUNNER_TEMP/release" installer "$RUNNER_TEMP/package/dist/web" "$RUNNER_TEMP/site"
+          echo "Install page for **${{ steps.get.outputs.tag }}**:" >> "$GITHUB_STEP_SUMMARY"
+          (cd "$RUNNER_TEMP/site" && find . -type f -not -path "./esp-web-tools/*" | sort | sed 's/^/- /') >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Check Pages is turned on
+        if: steps.get.outputs.ready == 'true'
+        uses: actions/configure-pages@v6
+
+      - name: Upload the page
+        if: steps.get.outputs.ready == 'true'
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: ${{ runner.temp }}/site
+
+  deploy:
+    name: Publish on GitHub Pages
+    needs: build
+    if: needs.build.outputs.ready == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

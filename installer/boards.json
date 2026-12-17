@@ -1,0 +1,31 @@
+{
+  "_comment": "How the installer page and the release notes describe each PlatformIO env. Keyed by env name ([env:...] in platformio.ini). A board that builds but isn't listed here still gets a release file and an install card, named after its env. 'order' sorts the cards; 'ota' is the board name in the firmware tag (FIRMWARE_BOARD in main.cpp), which Wi-Fi updates check.",
+  "esp32s3_supermini": {
+    "order": 1,
+    "name": "ESP32-S3 SuperMini",
+    "summary": "A bare ESP32-S3 SuperMini board, wired to the LEDs and the receiver by hand.",
+    "detail": "Car LEDs on GPIO1 to GPIO13 (set on the page), SBUS or Sanwa on the RX pin (GPIO44), PWM on GPIO 5, 6 and 7. See Hardware and wiring in the README.",
+    "ota": "esp32s3_supermini"
+  },
+  "pixeldrift_rev-1_0": {
+    "order": 2,
+    "name": "PixelDrift PCB rev 1.0",
+    "summary": "The PixelDrift carrier board, with a SuperMini mounted on its back.",
+    "detail": "LED outputs on the J17 sockets (GPIO2 to GPIO5), battery monitor and low-voltage cutoff, two PWM wires (GPIO44 and GPIO1).",
+    "ota": "pixeldrift_rev-1_0"
+  },
+  "seeed_xiao_esp32s3": {
+    "order": 3,
+    "name": "Seeed XIAO ESP32S3",
+    "summary": "A Seeed Studio XIAO ESP32S3 wired by hand.",
+    "detail": "Car LEDs on D0, underglow on D1, RGBW on D2. See Hardware and wiring in the README.",
+    "ota": "xiao_esp32s3"
+  },
+  "seeed_xiao_esp32c3": {
+    "order": 4,
+    "name": "Seeed XIAO ESP32C3",
+    "summary": "A Seeed Studio XIAO ESP32C3 wired by hand (shelved, not tested on a car).",
+    "detail": "See Hardware and wiring in the README.",
+    "ota": "xiao_esp32c3"
+  }
+}
