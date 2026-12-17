@@ -1,0 +1,81 @@
+Welcome to the firmware initialization and configuration guide. This page covers the core startup routines, radio control setup, and feature flags that govern your vehicle's hardware behavior.
+
+## System Startup Sequence
+
+When your vehicle powers on, the firmware runs through a series of initialization steps to prepare the hardware, load configuration parameters, and establish communication interfaces.
+
+<Steps>
+<Step title="Power and Pin Initialization">
+The system powers up the default LED power pin (`LEDPWRPIN`), pauses briefly for stability, and starts the serial terminal at 115,200 baud.
+</Step>
+<Step title="Configuration Loading">
+Firmware loads board pins, applies saved settings or factory defaults from source configurations, and prints a summary to the terminal.
+</Step>
+<Step title="RC Protocol Setup">
+Depending on your build settings, the system initializes either serial-based or PWM-based radio control channels.
+</Step>
+<Step title="LED Driver and Outputs">
+The controller starts either the PixelDrift RMT driver or FastLED, configuring output channels for car RGBW, underglow, and spectator lights.
+</Step>
+<Step title="Network and Loop Start">
+A Wi-Fi access point is temporarily opened for configuration web access, after which the main operational loop begins.
+</Step>
+</Steps>
+
+## Startup Flow
+
+The diagram below outlines the order of operations during the boot sequence:
+
+```mermaid
+flowchart TD
+    A[Power On] --> B["Initialize Pins and Serial Terminal"]
+    B --> C["Load Configuration and Board Pins"]
+    C --> D{"RC Enabled?"}
+    D -- Yes --> E["Initialize RC Protocol & Channels"]
+    D -- No --> F["Skip RC Initialization"]
+    E --> G["Setup LED Drivers and Outputs"]
+    F --> G
+    G --> H["Start Wi-Fi Access Point"]
+    H --> I["Controller Running (Main Loop)"]
+```
+
+## Feature Flags and Configuration
+
+Features and hardware options are defined during compilation or managed via configuration files. The firmware checks for predefined feature macros to enable or disable specific lighting and accessory systems.
+
+| Feature Flag | Description |
+|--------------|-------------|
+| `TURNSIGNALS` | Enables dynamic turn signal indicator behavior. |
+| `FOGLAMPS` | Activates support for front fog lamps. |
+| `NEONS` | Enables underglow neon lighting effects. |
+| `HAZARDS` | Turns on hazard light flashers and timing routines. |
+| `HEADLIGHT_HID` | Configures high-intensity discharge headlight simulation. |
+| `SPEC_LIGHTS` | Enables spectator lighting modes and color controls. |
+
+> [!TIP]
+> You can inspect your active firmware version and build date directly from the serial terminal upon startup by reviewing the `Controller Starting...` log message.
+
+## Radio Control (RC) Configuration
+
+The firmware supports both serial and PWM receiver protocols. Channel boundaries, deadbands, and reversal options are configured during initialization:
+
+```cpp
+// RC input configuration example
+cfg.rc.protocol = BUILD_RC_PROTOCOL;
+cfg.rc.channels = NUM_RC_CHANNELS;
+cfg.rc.throttleDeadband = throttleDeadband;
+cfg.rc.steeringDeadband = steeringDeadband;
+```
+
+<Accordion>
+<AccordionTab title="How are auxiliary channels assigned?">
+Auxiliary functions such as standard lights, high beams, and underglow hues are mapped to auxiliary slots during startup. You can modify these mappings to suit your transmitter switches.
+</AccordionTab>
+<AccordionTab title="What happens if my RC signal is missing?">
+Until a valid receiver signal arrives, the vehicle safely defaults to a stopped state. The configuration web page remains accessible even without an active RC signal.
+</AccordionTab>
+</Accordion>
+
+<Card title="Settings Web Page" icon="pi pi-wifi" href="/docs/web-settings">
+Learn how to connect to the built-in Wi-Fi access point to tweak your configuration parameters in real-time.
+</Card>

@@ -1,0 +1,101 @@
+![pixeldrift-social-animated.svg](/assets/0c0d3ce6-4c16-4abb-b09f-aefc17dcc660)
+
+Welcome to PixelDrift, an addressable LED lighting controller platform built specifically for RC drift cars. Powered by an ESP32-S3 microcontroller, it reads your car's receiver signals and drives addressable LEDs to bring your build to life with realistic headlights, taillights, brake lights, underglow, and exhaust effects—all configured wirelessly from your phone.
+
+**These docs are currently a work in progress and will be streamlined for a better user experience**
+
+<Card title="Quick Start Guide" icon="pi pi-bolt" href="#getting-started">
+
+Get your PixelDrift controller up and running in just a few minutes right from your phone.
+
+</Card>
+
+## Core Features
+
+**What it does**
+
+PixelDrift transforms standard LED strips into a fully responsive lighting system that reacts to your throttle, steering, and auxiliary switches in real time.
+
+**Reciever protocols**
+
+It has been built to work with a number of RX signals, including SBUS, Sanwa SSL and standard PWM.
+
+For the best functionality and ease of setup, the use of a serial protocol (e.g.  SBUS) is highly recommended. This gives you up to 8 channels of input over a single wire. PWM inputs require a piggy-back harness to read PWM signals.
+
+**Configurable Lighting**
+
+PixelDrift allows all lights to be placed on the car and colours and brightness's to be set.
+
+| Lamp Type | Description | What they do |
+|---|---|---|
+| **Headlight** | Front illumination with running and high-beam modes | Fades in when lights turn on; high beams activated via aux switch |
+| **Sidelight** | Side marker and accent lighting | Can flash alongside hazard lights |
+| **Brake light** | Rear illumination indicating deceleration | Activates automatically when braking |
+| **Reverse light** | Rear white lighting for backing up | Activates automatically when reversing |
+| **Turn signals** | Left and right indicators | Triggers automatically based on steering input |
+| **Spec Light** | Spectator lights | A visual representation of your throttle input |
+
+### Underglow and Special Effects
+
+The controller supports immersive underglow effects with customizable colors, adjustable brightness limits, and dedicated effect speeds. You can trigger special modes via your transmitter or preview them instantly through the web interface.
+
+### Profiles and Body-Kit Presets
+
+Save your lighting configurations as **profiles** so you can easily use a single controller to control different car bodies. You can also jump-start your setup using built-in body-kit presets.
+
+---
+
+## How Wi-Fi and Configuration Work
+
+The PixelDrift controller is designed to keep you on the track without cumbersome cables or apps.
+
+At power-up, the board opens an access point for a designated window (120 seconds by default). If no device joins, Wi-Fi turns off for the remainder of the run to conserve resources and prevent interference. Once a phone or laptop joins, the board enters **config mode**: your lights continue responding to your RC transmitter inputs while you make live adjustments to your settings in the browser.
+
+```mermaid
+flowchart TD
+    A[Power On Car] --> B["Open Wi-Fi AP (PixelDrift-XXXX)"]
+    B --> C{Device Joined within Window?}
+    C -- Yes --> D["Config Mode Active (Lights run + Web UI live)"]
+    C -- No --> E["Wi-Fi turns off for rest of run"]
+    D --> F[Tap 'Done, back to driving']
+    F --> G[Wi-Fi shuts down, normal driving resumes]
+```
+
+---
+
+## Status LED Indicators
+
+The onboard status LED provides instant feedback on what your controller is doing:
+
+- **Blue (Breathing):** Wi-Fi is active, waiting for a phone to connect.
+- **Blue (Solid):** Wi-Fi is active and a phone or laptop is currently connected.
+- **Green (Solid):** Normal driving mode—Wi-Fi is turned off and a good receiver signal is detected.
+- **Orange (Solid):** No receiver signal is arriving (check your wiring, power supply, or transmitter binding).
+- **Orange (Flashing):** The receiver is powered and connected, but has lost communication with the transmitter (failsafe mode).
+- **Purple (Flashing):** An Over The Air (OTA) firmware update is in progress.
+- **Red (Solid):** The board power limit has been reached. Some lights will be dimmed.** **
+
+---
+
+## Frequently Asked Questions
+
+<Accordion>
+  <AccordionTab title="How do I reset my Wi-Fi password or name?" >
+
+    Go to **Setup > Wi-Fi** in the web interface. You can customize the suffix of your network name (e.g., `PixelDrift-MyCar`) and set a password of 8 or more characters. A reboot is required to apply Wi-Fi name and password changes.
+
+  </AccordionTab>
+
+  <AccordionTab title="What should I do if my LED colors look incorrect?" >
+
+    Navigate to **Setup > LED outputs**, select your specific output, and run **Test the colour order**. The system will cycle through red, green, and blue so you can confirm what you see and automatically save the correct color sequence.
+
+  </AccordionTab>
+
+  <AccordionTab title="Can I back up my settings?" >
+
+    Yes! Head to **Setup > Backup** to export your entire configuration as a JSON file. You can import it later or load it onto another PixelDrift controller.
+
+  </AccordionTab>
+
+</Accordion>

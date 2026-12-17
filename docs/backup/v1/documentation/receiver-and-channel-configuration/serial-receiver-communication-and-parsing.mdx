@@ -1,0 +1,92 @@
+Configuring your serial receiver properly ensures stable communication, accurate stick mapping, and reliable failsafe handling for your vehicle. This guide covers initialization, frame validation, health tracking, and channel scaling for supported protocols like SBUS and Sanwa SSL.
+
+## Overview of Supported Protocols
+
+The system automatically configures the serial communication port based on the protocol selected in your `config.json` file.
+
+| Protocol | Description | Validation Method |
+|---|---|---|
+| **SBUS** | Standard serial bus receiver protocol | Frame flags, channel bounds, and failsafe detection |
+| **Sanwa SSL** | Sanwa Super Response protocol | Checksum verification and strict channel range checks (500–2500 µs) |
+
+---
+
+## Initializing the Serial Receiver
+
+To get your receiver up and running, you need to initialize the serial port and set up default channel limits.
+
+<Steps>
+  <Step title="Configure your protocol">
+    Ensure your receiver protocol is correctly defined in your `config.json` file as either SBUS or Sanwa SSL.
+  </Step>
+  <Step title="Initialize limits and communication">
+    Call `SerialRC_init()` during your setup routine. This initializes default pulse widths (such as a minimum of 32, maximum of 1952, and center of 992 based on measured FlySky SBUS values) and starts the underlying serial port.
+  </Step>
+  <Step title="Start receiving data">
+    The system automatically listens for incoming frames and tracks hardware-level UART errors (framing, parity, break, and overflow).
+  </Step>
+</Steps>
+```cpp
+void setup() {
+    // Initialize RC channel limits and start serial communication
+    SerialRC_init();
+}
+```
+
+---
+
+## Health Tracking and Frame Validation
+
+The receiver monitors link health in real time to ensure your vehicle only responds to valid transmitter commands. It tracks frame rates, lost frames, and hardware errors.
+
+```mermaid
+flowchart TD
+    A[Incoming Serial Data] --> B{Protocol Type?}
+    B -->|Sanwa SSL| C[Verify Checksum and Range]
+    B -->|SBUS| D[Check Flags and Failsafe]
+    C --> E{Valid?}
+    D --> E
+    E -->|Yes| F[Update rcRaw and Refresh link.lastFrameMs]
+    E -->|No| G[Increment badFrames / error count]
+```
+
+<Note>
+  Some receiver models incorrectly trigger the SBUS "lost frame" flag during normal live operation while still transmitting correct stick movements. The system automatically detects this behavior and adapts by relying strictly on the failsafe flag if necessary.
+</Note>
+
+---
+
+## Reading and Scaling Channels
+
+Once a frame is successfully decoded, the raw channel data is processed to respect your calibration settings, deadzones, and channel reversal preferences.
+
+### Using Pulses and Channels
+
+You can retrieve calibrated channel pulses using `SerialRC_getPulse(channel)`, which ensures the values stay within your defined minimum and maximum bounds:
+
+```cpp
+uint16_t currentThrottle = SerialRC_getPulse(THROTTLE);
+```
+
+<Tip>
+  If a channel is reversed in your `config.json` settings (`rc.reverse`), the system automatically mirrors the pulse value within its calibrated range so that steering, throttle, and auxiliary switches all operate in the correct direction.
+</Tip>
+
+---
+
+## Frequently Asked Questions
+
+<Accordion>
+  <AccordionTab title="What happens if the RC signal is lost?" >
+
+    When the signal is lost (`rcSignalLost` becomes true), the system automatically defaults the steering angle to `0` (straight) and throttle percent to `0` (stopped), while auxiliary switches maintain their last known positions.
+
+  </AccordionTab>
+
+  <AccordionTab title="How are bad frames handled?" >
+
+    For Sanwa SSL, frames failing checksum or channel range checks (500–2500 µs) are discarded, and the decoder resets at the next header. SBUS bad frames are tracked via the receiver's error counters and port event tasks.
+
+  </AccordionTab>
+
+</Accordion>

@@ -1,0 +1,79 @@
+Getting your RC controller to communicate smoothly with your car is essential for responsive driving and reliable lighting effects. PixelDrift supports three main receiver protocols out of the box, letting you easily configure channel assignments, calibration endpoints, and deadbands to match your hardware.
+
+## Supported Receiver Protocols
+
+PixelDrift includes built-in support for SBUS, Sanwa SSL, and PWM receivers. You can select your receiver type and number of channels directly from the **RC** screen in the web configuration page.
+
+| Protocol | Channels | Wiring & Signal | Lost Signal Behavior |
+|---|---|---|---|
+| **SBUS** | 3 to 8 | Connected to the Serial **RX** pin. Operates at 100000 baud, inverted (handled automatically by the firmware). | Triggers if no valid frame arrives for 500 ms, or if a lost-frame flag is set. |
+| **Sanwa SSL** | 4 | Connected to the Serial **RX** pin. Operates at 115200 baud, standard (not inverted). | Drops broken frames and picks up at the next header or quiet gap (500 ms timeout). |
+| **PWM** | Up to 4 inputs | CH1: steering, CH2: throttle, CH3: Aux 1, CH4: Aux 2. Uses 50 Hz servo pulses | Triggers if no throttle pulse is detected for 500 ms. |
+
+<Note>
+  Changing the receiver type or channel count requires a system reboot. When you save your changes on the web page, look for the **Reboot now** banner to apply them.
+</Note>
+
+## Standard Channel Layout
+
+For serial receivers (SBUS and Sanwa), channels are mapped in a specific default order. PWM receivers share a similar layout for steering and throttle, using available pins for auxiliary switches.
+
+```plaintext
+flowchart TD
+    CH1["CH1: Steering"] --> TurnSignals["Steering Angle and Turn Signals"]
+    CH2["CH2: Throttle"] --> CarState["Drive, Brake, Reverse, Idle, and Turbo"]
+    CH3["CH3: Gyro"] --> GyroGain["Gyro Gain (Reserved for future use)"]
+    CH4["CH4: AUX1"] --> LightSwitch["Main Lights On/Off"]
+    CH5["CH5: AUX2"] --> HighBeams["Flash High Beams"]
+    CH6["CH6: AUX3"] --> Underglow["Underglow Effects"]
+    CH7["CH7: AUX4"] --> UnderglowKnob["Underglow Hue / Brightness Knob"]
+    CH8["CH8: AUX5"] --> Unused["Not Used"]
+```
+
+## Calibrating Your Receiver
+
+Calibration ensures that your controller's physical stick and trigger movements match the digital inputs expected by the firmware.
+
+<Steps>
+  <Step title="Center your sticks">
+    Power on your car while leaving your steering wheel and throttle trigger completely centered. PWM receivers automatically learn neutral positions during the first half-second after startup.
+  </Step>
+  <Step title="Connect to the web interface">
+    Join the controller's Wi-Fi network and navigate to the welcome page at `http://192.168.4.1/`, then open the **RC** configuration screen.
+  </Step>
+  <Step title="Configure endpoints and reverse settings">
+    Review your channel ranges (such as low and high pulse widths). If a control moves in the opposite direction of what you expect, toggle the corresponding **reverse** setting (e.g., `chan1reverse`).
+  </Step>
+  <Step title="Set switch positions">
+    For auxiliary switches, ensure your switch positions are evenly spaced. The firmware reads them to the nearest position, supporting anything from 2-position toggles up to 9-position rotary switches.
+  </Step>
+</Steps>
+## Adjusting Deadbands
+
+Deadbands define how much travel on either side of the neutral position reads as zero. This prevents minor stick jitter or slightly off-center resting positions from accidentally triggering braking, driving, or steering inputs.
+
+- **Throttle Deadband:** Defaults to `6%`.
+- **Steering Deadband:** Defaults to `4%`.
+
+You can adjust these values on the RC configuration page to suit your transmitter's gimbals and trigger springs.
+
+<Accordion>
+  <AccordionTab title="What happens if my lights don't have a dedicated switch channel?" >
+
+    If you use a 3-channel setup or a PWM receiver without an Aux 1 wire, the lighting system operates automatically. The lights turn on when you boot up, turn off automatically after the throttle has been idle for one minute (`lightsIdleOffMs`), and switch back on as soon as you touch the throttle.
+
+  </AccordionTab>
+
+  <AccordionTab title="How do I troubleshoot an unresponsive receiver?" >
+
+    First, check the Status LED on your controller. An **orange** light indicates no receiver signal is arriving, while a **flashing orange** light means the receiver is powered but has lost connection to your transmitter (such as an SBUS failsafe event). Ensure your wiring matches the pinout table for your specific board.
+
+  </AccordionTab>
+
+</Accordion>
+
+<Card title="Hardware Wiring Guide" icon="fa fa-wrench" href="/docs/hardware">
+
+Check out the wiring reference to find detailed pin layouts for your specific ESP32 board variant.
+
+</Card>

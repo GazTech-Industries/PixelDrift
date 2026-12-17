@@ -1,0 +1,1392 @@
+{
+  "schema_version": "2",
+  "id": "e668e824-2103-4078-87bf-0ba8422a7718",
+  "organization_id": "56399819-897a-4667-b13f-beabd8dd87d8",
+  "name": "PixelDrift Docs",
+  "audience": "public",
+  "status": "generated",
+  "config": {
+    "theme": {
+      "preset": "pearl",
+      "dark": {
+        "bg_color": "linear-gradient(145deg, #0a0a0a 0%, #282828 100%)",
+        "text_color": "#ededed",
+        "accent_color": "#3b82f6"
+      },
+      "light": {
+        "bg_color": "#fafafa",
+        "text_color": "#171717",
+        "accent_color": "#2563eb"
+      },
+      "modes": [
+        "dark",
+        "light"
+      ],
+      "default": "dark",
+      "font_family": "Inter",
+      "heading_font": "Source Serif Pro",
+      "show_name": false
+    },
+    "assistant": {
+      "enabled": true,
+      "floating": false
+    },
+    "seo": {
+      "title_template": "%s | Documentation"
+    },
+    "navbar": [
+      {
+        "url": "https://github.com/Cobalt6700/pixeldrift",
+        "icon": "github",
+        "style": "default"
+      }
+    ],
+    "footer": {
+      "enabled": true,
+      "powered_by_gitdocai": true
+    },
+    "kb": {
+      "enabled": true,
+      "name": "Help Center",
+      "hero_title": "How can we help?",
+      "hero_description": "Ask our AI anything about these docs.",
+      "hero_placeholder": "Ask anything…",
+      "show_categories": false,
+      "show_popular_articles": false,
+      "popular_title": "Popular Articles"
+    }
+  },
+  "version_selector_enabled": true,
+  "version_selector_position": "navbar_right",
+  "versions": [
+    {
+      "id": "5ff9fd6b-c62c-4795-bd87-da6085deb731",
+      "name": "v1",
+      "slug": "v1",
+      "is_latest": true,
+      "is_default": true,
+      "is_deprecated": false,
+      "sections": [
+        {
+          "id": "beefae74-4808-490a-b2e8-75340b08a4ea",
+          "version_id": "5ff9fd6b-c62c-4795-bd87-da6085deb731",
+          "name": "Documentation",
+          "slug": "documentation",
+          "type": "product_documentation",
+          "order": 0,
+          "visible": true,
+          "pages": [
+            {
+              "id": "acebd3b7-1cff-4510-a78e-e7c70a157443",
+              "section_id": "beefae74-4808-490a-b2e8-75340b08a4ea",
+              "title": "Welcome",
+              "slug": "welcome",
+              "type": "folder",
+              "icon": "mi-pan_tool",
+              "order": 0,
+              "source_metadata": {},
+              "metadata": {},
+              "metadata_visibility": {
+                "show_author": true,
+                "show_reading_time": true,
+                "show_publish_date": true,
+                "show_update_date": true,
+                "show_tags": true
+              },
+              "content_path": "v1/documentation/welcome/index.mdx"
+            },
+            {
+              "id": "845983b7-953d-474b-8a39-382c279d35b3",
+              "section_id": "beefae74-4808-490a-b2e8-75340b08a4ea",
+              "parent_id": "acebd3b7-1cff-4510-a78e-e7c70a157443",
+              "title": "Overview and Introduction",
+              "slug": "overview-and-introduction",
+              "type": "page",
+              "order": 0,
+              "source_metadata": {
+                "resources": [
+                  {
+                    "resource_id": "76770daa-0ba2-41f9-94c4-7fb53aeeb0b3",
+                    "resource_name": "src/web.h",
+                    "resource_type": "repository",
+                    "content_hash": "546b508b0d191fbcbb08388e86e2bed653981dc88091a65cf2a540f3b717a203",
+                    "source_version": "728068df8b8172ec32ce5cf85eaf79235592484c:5688104cbcbe337d726e4e4f615d2ba58f6260a4"
+                  }
+                ],
+                "generated_at": "2026-12-01T17:06:31.297098+00:00"
+              },
+              "metadata": {},
+              "metadata_visibility": {
+                "show_author": true,
+                "show_reading_time": true,
+                "show_publish_date": true,
+                "show_update_date": true,
+                "show_tags": true
+              },
+              "content_path": "v1/documentation/welcome/overview-and-introduction.mdx"
+            },
+            {
+              "id": "9681f56e-f0b9-4b0e-b440-e8a09e96ef51",
+              "section_id": "beefae74-4808-490a-b2e8-75340b08a4ea",
+              "title": "Getting Started",
+              "slug": "getting-started",
+              "type": "folder",
+              "icon": "fa fa-rocket",
+              "order": 1,
+              "source_metadata": {},
+              "metadata": {},
+              "metadata_visibility": {
+                "show_author": true,
+                "show_reading_time": true,
+                "show_publish_date": true,
+                "show_update_date": true,
+                "show_tags": true
+              },
+              "content_path": "v1/documentation/getting-started/index.mdx"
+            },
+            {
+              "id": "22f2b26e-538a-4847-8271-122f25ac8a1b",
+              "section_id": "beefae74-4808-490a-b2e8-75340b08a4ea",
+              "parent_id": "9681f56e-f0b9-4b0e-b440-e8a09e96ef51",
+              "title": "Quick Start",
+              "slug": "quick-start",
+              "type": "page",
+              "order": 1,
+              "source_metadata": {},
+              "metadata": {},
+              "metadata_visibility": {
+                "show_author": true,
+                "show_reading_time": true,
+                "show_publish_date": true,
+                "show_update_date": true,
+                "show_tags": true
+              },
+              "content_path": "v1/documentation/getting-started/quick-start.mdx"
+            },
+            {
+              "id": "889ff2d7-3387-4126-a8a5-20ef6f0e308e",
+              "section_id": "beefae74-4808-490a-b2e8-75340b08a4ea",
+              "parent_id": "9681f56e-f0b9-4b0e-b440-e8a09e96ef51",
+              "title": "Build, CI, and Project Structure",
+              "slug": "build-ci-and-project-structure",
+              "type": "page",
+              "order": 2,
+              "source_metadata": {
+                "resources": [
+                  {
+                    "resource_id": "76770daa-0ba2-41f9-94c4-7fb53aeeb0b3",
+                    "resource_name": "platformio.ini",
+                    "resource_type": "repository",
+                    "content_hash": "e80b4e66a673007ea12da508d78d2df7b4da221133db79739bcfdd5573a10bae",
+                    "source_version": "728068df8b8172ec32ce5cf85eaf79235592484c:65632bc4070c3e223f8a78ffb0646b753e4ea861"
+                  }
+                ],
+                "generated_at": "2026-12-01T17:06:30.505049+00:00"
+              },
+              "metadata": {},
+              "metadata_visibility": {
+                "show_author": true,
+                "show_reading_time": true,
+                "show_publish_date": true,
+                "show_update_date": true,
+                "show_tags": true
+              },
+              "content_path": "v1/documentation/getting-started/build-ci-and-project-structure.mdx"
+            },
+            {
+              "id": "5356bb99-56bc-4d82-a289-fe2da17bfcae",
+              "section_id": "beefae74-4808-490a-b2e8-75340b08a4ea",
+              "title": "Receiver and Channel Configuration",
+              "slug": "receiver-and-channel-configuration",
+              "type": "folder",
+              "icon": "hi-cog6Tooth-solid",
+              "order": 2,
+              "source_metadata": {},
+              "metadata": {},
+              "metadata_visibility": {
+                "show_author": true,
+                "show_reading_time": true,
+                "show_publish_date": true,
+                "show_update_date": true,
+                "show_tags": true
+              },
+              "content_path": "v1/documentation/receiver-and-channel-configuration/index.mdx"
+            },
+            {
+              "id": "ecc31d21-08d6-4119-b013-77bfb5377912",
+              "section_id": "beefae74-4808-490a-b2e8-75340b08a4ea",
+              "parent_id": "5356bb99-56bc-4d82-a289-fe2da17bfcae",
+              "title": "RC Receiver Setup and Calibration",
+              "slug": "rc-receiver-setup-and-calibration",
+              "type": "page",
+              "order": 0,
+              "source_metadata": {
+                "resources": [
+                  {
+                    "resource_id": "76770daa-0ba2-41f9-94c4-7fb53aeeb0b3",
+                    "resource_name": "src/main.cpp",
+                    "resource_type": "repository",
+                    "content_hash": "37779d39825b308f93ccc439b8962d3074e1bea4f89b72f3e323b26047a051bd",
+                    "source_version": "728068df8b8172ec32ce5cf85eaf79235592484c:d7d1807276285f040d6e0da269d6c04cc075b0a2"
+                  }
+                ],
+                "generated_at": "2026-12-01T17:06:30.585971+00:00"
+              },
+              "metadata": {},
+              "metadata_visibility": {
+                "show_author": true,
+                "show_reading_time": true,
+                "show_publish_date": true,
+                "show_update_date": true,
+                "show_tags": true
+              },
+              "content_path": "v1/documentation/receiver-and-channel-configuration/rc-receiver-setup-and-calibration.mdx"
+            },
+            {
+              "id": "3126bc6f-9414-41bc-b3bd-2f2251000eac",
+              "section_id": "beefae74-4808-490a-b2e8-75340b08a4ea",
+              "parent_id": "5356bb99-56bc-4d82-a289-fe2da17bfcae",
+              "title": "Serial Receiver Communication and Parsing",
+              "slug": "serial-receiver-communication-and-parsing",
+              "type": "page",
+              "order": 1,
+              "source_metadata": {
+                "resources": [
+                  {
+                    "resource_id": "76770daa-0ba2-41f9-94c4-7fb53aeeb0b3",
+                    "resource_name": "src/main.cpp",
+                    "resource_type": "repository",
+                    "content_hash": "37779d39825b308f93ccc439b8962d3074e1bea4f89b72f3e323b26047a051bd",
+                    "source_version": "728068df8b8172ec32ce5cf85eaf79235592484c:d7d1807276285f040d6e0da269d6c04cc075b0a2"
+                  }
+                ],
+                "generated_at": "2026-12-01T17:06:30.263515+00:00"
+              },
+              "metadata": {},
+              "metadata_visibility": {
+                "show_author": true,
+                "show_reading_time": true,
+                "show_publish_date": true,
+                "show_update_date": true,
+                "show_tags": true
+              },
+              "content_path": "v1/documentation/receiver-and-channel-configuration/serial-receiver-communication-and-parsing.mdx"
+            },
+            {
+              "id": "85ab5eeb-0efb-4d03-9d89-38346087bd1f",
+              "section_id": "beefae74-4808-490a-b2e8-75340b08a4ea",
+              "parent_id": "5356bb99-56bc-4d82-a289-fe2da17bfcae",
+              "title": "PWM Receiver Initialization and Filtering",
+              "slug": "pwm-receiver-initialization-and-filtering",
+              "type": "page",
+              "order": 2,
+              "source_metadata": {
+                "resources": [
+                  {
+                    "resource_id": "76770daa-0ba2-41f9-94c4-7fb53aeeb0b3",
+                    "resource_name": "src/main.cpp",
+                    "resource_type": "repository",
+                    "content_hash": "37779d39825b308f93ccc439b8962d3074e1bea4f89b72f3e323b26047a051bd",
+                    "source_version": "728068df8b8172ec32ce5cf85eaf79235592484c:d7d1807276285f040d6e0da269d6c04cc075b0a2"
+                  }
+                ],
+                "generated_at": "2026-12-01T17:06:30.185817+00:00"
+              },
+              "metadata": {},
+              "metadata_visibility": {
+                "show_author": true,
+                "show_reading_time": true,
+                "show_publish_date": true,
+                "show_update_date": true,
+                "show_tags": true
+              },
+              "content_path": "v1/documentation/receiver-and-channel-configuration/pwm-receiver-initialization-and-filtering.mdx"
+            },
+            {
+              "id": "491b0528-fec7-409e-84e3-9b6cb504bb1a",
+              "section_id": "beefae74-4808-490a-b2e8-75340b08a4ea",
+              "parent_id": "5356bb99-56bc-4d82-a289-fe2da17bfcae",
+              "title": "RC Pulse Processing and Mapping",
+              "slug": "rc-pulse-processing-and-mapping",
+              "type": "page",
+              "order": 3,
+              "source_metadata": {
+                "resources": [
+                  {
+                    "resource_id": "76770daa-0ba2-41f9-94c4-7fb53aeeb0b3",
+                    "resource_name": "src/main.cpp",
+                    "resource_type": "repository",
+                    "content_hash": "37779d39825b308f93ccc439b8962d3074e1bea4f89b72f3e323b26047a051bd",
+                    "source_version": "728068df8b8172ec32ce5cf85eaf79235592484c:d7d1807276285f040d6e0da269d6c04cc075b0a2"
+                  }
+                ],
+                "generated_at": "2026-12-01T17:06:29.942747+00:00"
+              },
+              "metadata": {},
+              "metadata_visibility": {
+                "show_author": true,
+                "show_reading_time": true,
+                "show_publish_date": true,
+                "show_update_date": true,
+                "show_tags": true
+              },
+              "content_path": "v1/documentation/receiver-and-channel-configuration/rc-pulse-processing-and-mapping.mdx"
+            },
+            {
+              "id": "cfaa07a7-7e69-4f2c-92c4-9df1197ae1fb",
+              "section_id": "beefae74-4808-490a-b2e8-75340b08a4ea",
+              "title": "Hardware Setup and Pin Mapping",
+              "slug": "hardware-setup-and-pin-mapping",
+              "type": "folder",
+              "icon": "mi-build",
+              "order": 3,
+              "source_metadata": {},
+              "metadata": {},
+              "metadata_visibility": {
+                "show_author": true,
+                "show_reading_time": true,
+                "show_publish_date": true,
+                "show_update_date": true,
+                "show_tags": true
+              },
+              "content_path": "v1/documentation/hardware-setup-and-pin-mapping/index.mdx"
+            },
+            {
+              "id": "c528060f-a0a3-4e67-9ae8-b3c74c7503b6",
+              "section_id": "beefae74-4808-490a-b2e8-75340b08a4ea",
+              "parent_id": "cfaa07a7-7e69-4f2c-92c4-9df1197ae1fb",
+              "title": "Supported Boards and Pin Definitions",
+              "slug": "supported-boards-and-pin-definitions",
+              "type": "page",
+              "order": 0,
+              "source_metadata": {
+                "resources": [
+                  {
+                    "resource_id": "76770daa-0ba2-41f9-94c4-7fb53aeeb0b3",
+                    "resource_name": "src/main.cpp",
+                    "resource_type": "repository",
+                    "content_hash": "37779d39825b308f93ccc439b8962d3074e1bea4f89b72f3e323b26047a051bd",
+                    "source_version": "728068df8b8172ec32ce5cf85eaf79235592484c:d7d1807276285f040d6e0da269d6c04cc075b0a2"
+                  }
+                ],
+                "generated_at": "2026-12-01T17:06:30.185251+00:00"
+              },
+              "metadata": {},
+              "metadata_visibility": {
+                "show_author": true,
+                "show_reading_time": true,
+                "show_publish_date": true,
+                "show_update_date": true,
+                "show_tags": true
+              },
+              "content_path": "v1/documentation/hardware-setup-and-pin-mapping/supported-boards-and-pin-definitions.mdx"
+            },
+            {
+              "id": "a5c66416-fcdf-44c1-b3f7-f4471eb89089",
+              "section_id": "beefae74-4808-490a-b2e8-75340b08a4ea",
+              "parent_id": "cfaa07a7-7e69-4f2c-92c4-9df1197ae1fb",
+              "title": "Hardware Compilation and LED Drivers",
+              "slug": "hardware-compilation-and-led-drivers",
+              "type": "page",
+              "order": 1,
+              "source_metadata": {
+                "resources": [
+                  {
+                    "resource_id": "76770daa-0ba2-41f9-94c4-7fb53aeeb0b3",
+                    "resource_name": "platformio.ini",
+                    "resource_type": "repository",
+                    "content_hash": "e80b4e66a673007ea12da508d78d2df7b4da221133db79739bcfdd5573a10bae",
+                    "source_version": "728068df8b8172ec32ce5cf85eaf79235592484c:65632bc4070c3e223f8a78ffb0646b753e4ea861"
+                  }
+                ],
+                "generated_at": "2026-12-01T17:06:29.860595+00:00"
+              },
+              "metadata": {},
+              "metadata_visibility": {
+                "show_author": true,
+                "show_reading_time": true,
+                "show_publish_date": true,
+                "show_update_date": true,
+                "show_tags": true
+              },
+              "content_path": "v1/documentation/hardware-setup-and-pin-mapping/hardware-compilation-and-led-drivers.mdx"
+            },
+            {
+              "id": "53e194fb-edd5-4c33-9e53-ea891e012144",
+              "section_id": "beefae74-4808-490a-b2e8-75340b08a4ea",
+              "title": "Vehicle Lighting and LED Control",
+              "slug": "vehicle-lighting-and-led-control",
+              "type": "folder",
+              "icon": "pi pi-bolt",
+              "order": 4,
+              "source_metadata": {},
+              "metadata": {},
+              "metadata_visibility": {
+                "show_author": true,
+                "show_reading_time": true,
+                "show_publish_date": true,
+                "show_update_date": true,
+                "show_tags": true
+              },
+              "content_path": "v1/documentation/vehicle-lighting-and-led-control/index.mdx"
+            },
+            {
+              "id": "6f3376a4-e27e-4041-8d61-9d4fdb4f712b",
+              "section_id": "beefae74-4808-490a-b2e8-75340b08a4ea",
+              "parent_id": "53e194fb-edd5-4c33-9e53-ea891e012144",
+              "title": "Vehicle Lighting and Hardware Options",
+              "slug": "vehicle-lighting-and-hardware-options",
+              "type": "page",
+              "order": 0,
+              "source_metadata": {
+                "resources": [
+                  {
+                    "resource_id": "76770daa-0ba2-41f9-94c4-7fb53aeeb0b3",
+                    "resource_name": "src/config.h",
+                    "resource_type": "repository",
+                    "content_hash": "c9e15c0043a0c5f722bd44da80fe7fb9b0b90e97dbe829c3977048946a00dacf",
+                    "source_version": "728068df8b8172ec32ce5cf85eaf79235592484c:e7c7f828719150811f0cb6607347116aa13c21cd"
+                  }
+                ],
+                "generated_at": "2026-12-01T17:06:29.951823+00:00"
+              },
+              "metadata": {},
+              "metadata_visibility": {
+                "show_author": true,
+                "show_reading_time": true,
+                "show_publish_date": true,
+                "show_update_date": true,
+                "show_tags": true
+              },
+              "content_path": "v1/documentation/vehicle-lighting-and-led-control/vehicle-lighting-and-hardware-options.mdx"
+            },
+            {
+              "id": "a41007b7-cff0-4c4d-9f61-c272bfb7823b",
+              "section_id": "beefae74-4808-490a-b2e8-75340b08a4ea",
+              "parent_id": "53e194fb-edd5-4c33-9e53-ea891e012144",
+              "title": "Lighting Configuration and Previews",
+              "slug": "lighting-configuration-and-previews",
+              "type": "page",
+              "order": 1,
+              "source_metadata": {
+                "resources": [
+                  {
+                    "resource_id": "76770daa-0ba2-41f9-94c4-7fb53aeeb0b3",
+                    "resource_name": "src/web.cpp",
+                    "resource_type": "repository",
+                    "content_hash": "399f7bc4c420bab871986b48a4a2884c91ffa3a39cbaae056c79c3d599df8a5e",
+                    "source_version": "728068df8b8172ec32ce5cf85eaf79235592484c:2f2d6a8b40b3f05655ecbb88abc39c191f1c28b8"
+                  }
+                ],
+                "generated_at": "2026-12-01T17:06:29.952375+00:00"
+              },
+              "metadata": {},
+              "metadata_visibility": {
+                "show_author": true,
+                "show_reading_time": true,
+                "show_publish_date": true,
+                "show_update_date": true,
+                "show_tags": true
+              },
+              "content_path": "v1/documentation/vehicle-lighting-and-led-control/lighting-configuration-and-previews.mdx"
+            },
+            {
+              "id": "e75a6668-a1af-4476-991a-5c776b8f77d4",
+              "section_id": "beefae74-4808-490a-b2e8-75340b08a4ea",
+              "parent_id": "53e194fb-edd5-4c33-9e53-ea891e012144",
+              "title": "Underglow LED Animations and Control",
+              "slug": "underglow-led-animations-and-control",
+              "type": "page",
+              "order": 2,
+              "source_metadata": {
+                "resources": [
+                  {
+                    "resource_id": "76770daa-0ba2-41f9-94c4-7fb53aeeb0b3",
+                    "resource_name": "src/main.cpp",
+                    "resource_type": "repository",
+                    "content_hash": "37779d39825b308f93ccc439b8962d3074e1bea4f89b72f3e323b26047a051bd",
+                    "source_version": "728068df8b8172ec32ce5cf85eaf79235592484c:d7d1807276285f040d6e0da269d6c04cc075b0a2"
+                  }
+                ],
+                "generated_at": "2026-12-01T17:06:33.789051+00:00"
+              },
+              "metadata": {},
+              "metadata_visibility": {
+                "show_author": true,
+                "show_reading_time": true,
+                "show_publish_date": true,
+                "show_update_date": true,
+                "show_tags": true
+              },
+              "content_path": "v1/documentation/vehicle-lighting-and-led-control/underglow-led-animations-and-control.mdx"
+            },
+            {
+              "id": "4e04d199-db18-4b40-9d78-a199319c4d65",
+              "section_id": "beefae74-4808-490a-b2e8-75340b08a4ea",
+              "parent_id": "53e194fb-edd5-4c33-9e53-ea891e012144",
+              "title": "Lighting Effects, Headlights, and Auxiliary Lamps",
+              "slug": "lighting-effects-headlights-and-auxiliary-lamps",
+              "type": "page",
+              "order": 3,
+              "source_metadata": {
+                "resources": [
+                  {
+                    "resource_id": "76770daa-0ba2-41f9-94c4-7fb53aeeb0b3",
+                    "resource_name": "src/main.cpp",
+                    "resource_type": "repository",
+                    "content_hash": "37779d39825b308f93ccc439b8962d3074e1bea4f89b72f3e323b26047a051bd",
+                    "source_version": "728068df8b8172ec32ce5cf85eaf79235592484c:d7d1807276285f040d6e0da269d6c04cc075b0a2"
+                  }
+                ],
+                "generated_at": "2026-12-01T17:06:34.265490+00:00"
+              },
+              "metadata": {},
+              "metadata_visibility": {
+                "show_author": true,
+                "show_reading_time": true,
+                "show_publish_date": true,
+                "show_update_date": true,
+                "show_tags": true
+              },
+              "content_path": "v1/documentation/vehicle-lighting-and-led-control/lighting-effects-headlights-and-auxiliary-lamps.mdx"
+            },
+            {
+              "id": "81a732bd-89f4-43fd-85a8-38ae64b96780",
+              "section_id": "beefae74-4808-490a-b2e8-75340b08a4ea",
+              "title": "Vehicle State and Driving Logic",
+              "slug": "vehicle-state-and-driving-logic",
+              "type": "folder",
+              "icon": "pi pi-chart-line",
+              "order": 5,
+              "source_metadata": {},
+              "metadata": {},
+              "metadata_visibility": {
+                "show_author": true,
+                "show_reading_time": true,
+                "show_publish_date": true,
+                "show_update_date": true,
+                "show_tags": true
+              },
+              "content_path": "v1/documentation/vehicle-state-and-driving-logic/index.mdx"
+            },
+            {
+              "id": "c76bc009-8980-40a4-be13-7d46b7eb5bbc",
+              "section_id": "beefae74-4808-490a-b2e8-75340b08a4ea",
+              "parent_id": "81a732bd-89f4-43fd-85a8-38ae64b96780",
+              "title": "Firmware Initialization and Configuration",
+              "slug": "firmware-initialization-and-configuration",
+              "type": "page",
+              "order": 0,
+              "source_metadata": {
+                "resources": [
+                  {
+                    "resource_id": "76770daa-0ba2-41f9-94c4-7fb53aeeb0b3",
+                    "resource_name": "src/main.cpp",
+                    "resource_type": "repository",
+                    "content_hash": "37779d39825b308f93ccc439b8962d3074e1bea4f89b72f3e323b26047a051bd",
+                    "source_version": "728068df8b8172ec32ce5cf85eaf79235592484c:d7d1807276285f040d6e0da269d6c04cc075b0a2"
+                  }
+                ],
+                "generated_at": "2026-12-01T17:06:34.204353+00:00"
+              },
+              "metadata": {},
+              "metadata_visibility": {
+                "show_author": true,
+                "show_reading_time": true,
+                "show_publish_date": true,
+                "show_update_date": true,
+                "show_tags": true
+              },
+              "content_path": "v1/documentation/vehicle-state-and-driving-logic/firmware-initialization-and-configuration.mdx"
+            },
+            {
+              "id": "0c9851df-63be-4824-8ee5-c01cdd9ac6f6",
+              "section_id": "beefae74-4808-490a-b2e8-75340b08a4ea",
+              "parent_id": "81a732bd-89f4-43fd-85a8-38ae64b96780",
+              "title": "Vehicle State Management and Driving Logic",
+              "slug": "vehicle-state-management-and-driving-logic",
+              "type": "page",
+              "order": 1,
+              "source_metadata": {
+                "resources": [
+                  {
+                    "resource_id": "76770daa-0ba2-41f9-94c4-7fb53aeeb0b3",
+                    "resource_name": "src/main.cpp",
+                    "resource_type": "repository",
+                    "content_hash": "37779d39825b308f93ccc439b8962d3074e1bea4f89b72f3e323b26047a051bd",
+                    "source_version": "728068df8b8172ec32ce5cf85eaf79235592484c:d7d1807276285f040d6e0da269d6c04cc075b0a2"
+                  }
+                ],
+                "generated_at": "2026-12-01T17:06:34.351249+00:00"
+              },
+              "metadata": {},
+              "metadata_visibility": {
+                "show_author": true,
+                "show_reading_time": true,
+                "show_publish_date": true,
+                "show_update_date": true,
+                "show_tags": true
+              },
+              "content_path": "v1/documentation/vehicle-state-and-driving-logic/vehicle-state-management-and-driving-logic.mdx"
+            },
+            {
+              "id": "bbe1b831-1292-4bd2-8021-d1baebf52d2e",
+              "section_id": "beefae74-4808-490a-b2e8-75340b08a4ea",
+              "title": "Configuration and Profiles",
+              "slug": "configuration-and-profiles",
+              "type": "folder",
+              "icon": "fa fa-cog",
+              "order": 6,
+              "source_metadata": {},
+              "metadata": {},
+              "metadata_visibility": {
+                "show_author": true,
+                "show_reading_time": true,
+                "show_publish_date": true,
+                "show_update_date": true,
+                "show_tags": true
+              },
+              "content_path": "v1/documentation/configuration-and-profiles/index.mdx"
+            },
+            {
+              "id": "44d31a82-ebc5-486b-b820-d740e306c00c",
+              "section_id": "beefae74-4808-490a-b2e8-75340b08a4ea",
+              "parent_id": "bbe1b831-1292-4bd2-8021-d1baebf52d2e",
+              "title": "Runtime Configuration and Persistence",
+              "slug": "runtime-configuration-and-persistence",
+              "type": "page",
+              "order": 0,
+              "source_metadata": {
+                "resources": [
+                  {
+                    "resource_id": "76770daa-0ba2-41f9-94c4-7fb53aeeb0b3",
+                    "resource_name": "src/config.h",
+                    "resource_type": "repository",
+                    "content_hash": "c9e15c0043a0c5f722bd44da80fe7fb9b0b90e97dbe829c3977048946a00dacf",
+                    "source_version": "728068df8b8172ec32ce5cf85eaf79235592484c:e7c7f828719150811f0cb6607347116aa13c21cd"
+                  }
+                ],
+                "generated_at": "2026-12-01T17:06:34.589659+00:00"
+              },
+              "metadata": {},
+              "metadata_visibility": {
+                "show_author": true,
+                "show_reading_time": true,
+                "show_publish_date": true,
+                "show_update_date": true,
+                "show_tags": true
+              },
+              "content_path": "v1/documentation/configuration-and-profiles/runtime-configuration-and-persistence.mdx"
+            },
+            {
+              "id": "6f17ad5a-57f7-47b0-9180-24cfaad5d528",
+              "section_id": "beefae74-4808-490a-b2e8-75340b08a4ea",
+              "parent_id": "bbe1b831-1292-4bd2-8021-d1baebf52d2e",
+              "title": "Configuration Parsing and Pin Logic",
+              "slug": "configuration-parsing-and-pin-logic",
+              "type": "page",
+              "order": 1,
+              "source_metadata": {
+                "resources": [
+                  {
+                    "resource_id": "76770daa-0ba2-41f9-94c4-7fb53aeeb0b3",
+                    "resource_name": "src/config.cpp",
+                    "resource_type": "repository",
+                    "content_hash": "059fd148d1b444b862d93fe69b8751a0bf1b3343eb2b17a860b679844d550c09",
+                    "source_version": "728068df8b8172ec32ce5cf85eaf79235592484c:890214bdc556f3877dcb99050b2e6b5eec24fd89"
+                  }
+                ],
+                "generated_at": "2026-12-01T17:06:34.507780+00:00"
+              },
+              "metadata": {},
+              "metadata_visibility": {
+                "show_author": true,
+                "show_reading_time": true,
+                "show_publish_date": true,
+                "show_update_date": true,
+                "show_tags": true
+              },
+              "content_path": "v1/documentation/configuration-and-profiles/configuration-parsing-and-pin-logic.mdx"
+            },
+            {
+              "id": "09564c0c-f21b-4f8b-98f2-41f04dc476ed",
+              "section_id": "beefae74-4808-490a-b2e8-75340b08a4ea",
+              "parent_id": "bbe1b831-1292-4bd2-8021-d1baebf52d2e",
+              "title": "Configuration Serialization and Parsing",
+              "slug": "configuration-serialization-and-parsing",
+              "type": "page",
+              "order": 2,
+              "source_metadata": {
+                "resources": [
+                  {
+                    "resource_id": "76770daa-0ba2-41f9-94c4-7fb53aeeb0b3",
+                    "resource_name": "src/config.cpp",
+                    "resource_type": "repository",
+                    "content_hash": "059fd148d1b444b862d93fe69b8751a0bf1b3343eb2b17a860b679844d550c09",
+                    "source_version": "728068df8b8172ec32ce5cf85eaf79235592484c:890214bdc556f3877dcb99050b2e6b5eec24fd89"
+                  }
+                ],
+                "generated_at": "2026-12-01T17:06:34.670486+00:00"
+              },
+              "metadata": {},
+              "metadata_visibility": {
+                "show_author": true,
+                "show_reading_time": true,
+                "show_publish_date": true,
+                "show_update_date": true,
+                "show_tags": true
+              },
+              "content_path": "v1/documentation/configuration-and-profiles/configuration-serialization-and-parsing.mdx"
+            },
+            {
+              "id": "986a4da4-46f3-414d-9583-bf4d8310ea92",
+              "section_id": "beefae74-4808-490a-b2e8-75340b08a4ea",
+              "parent_id": "bbe1b831-1292-4bd2-8021-d1baebf52d2e",
+              "title": "Configuration Validation, Storage, and Logging",
+              "slug": "configuration-validation-storage-and-logging",
+              "type": "page",
+              "order": 3,
+              "source_metadata": {
+                "resources": [
+                  {
+                    "resource_id": "76770daa-0ba2-41f9-94c4-7fb53aeeb0b3",
+                    "resource_name": "src/config.cpp",
+                    "resource_type": "repository",
+                    "content_hash": "059fd148d1b444b862d93fe69b8751a0bf1b3343eb2b17a860b679844d550c09",
+                    "source_version": "728068df8b8172ec32ce5cf85eaf79235592484c:890214bdc556f3877dcb99050b2e6b5eec24fd89"
+                  }
+                ],
+                "generated_at": "2026-12-01T17:06:34.825937+00:00"
+              },
+              "metadata": {},
+              "metadata_visibility": {
+                "show_author": true,
+                "show_reading_time": true,
+                "show_publish_date": true,
+                "show_update_date": true,
+                "show_tags": true
+              },
+              "content_path": "v1/documentation/configuration-and-profiles/configuration-validation-storage-and-logging.mdx"
+            },
+            {
+              "id": "ec46eb9d-947f-4b08-8825-1ce19861e87d",
+              "section_id": "beefae74-4808-490a-b2e8-75340b08a4ea",
+              "parent_id": "bbe1b831-1292-4bd2-8021-d1baebf52d2e",
+              "title": "User Profile Management",
+              "slug": "user-profile-management",
+              "type": "page",
+              "order": 4,
+              "source_metadata": {
+                "resources": [
+                  {
+                    "resource_id": "76770daa-0ba2-41f9-94c4-7fb53aeeb0b3",
+                    "resource_name": "src/config.cpp",
+                    "resource_type": "repository",
+                    "content_hash": "059fd148d1b444b862d93fe69b8751a0bf1b3343eb2b17a860b679844d550c09",
+                    "source_version": "728068df8b8172ec32ce5cf85eaf79235592484c:890214bdc556f3877dcb99050b2e6b5eec24fd89"
+                  }
+                ],
+                "generated_at": "2026-12-01T17:06:34.185080+00:00"
+              },
+              "metadata": {},
+              "metadata_visibility": {
+                "show_author": true,
+                "show_reading_time": true,
+                "show_publish_date": true,
+                "show_update_date": true,
+                "show_tags": true
+              },
+              "content_path": "v1/documentation/configuration-and-profiles/user-profile-management.mdx"
+            },
+            {
+              "id": "ab9306e8-f0b3-4066-858e-4eb437aa046c",
+              "section_id": "beefae74-4808-490a-b2e8-75340b08a4ea",
+              "parent_id": "bbe1b831-1292-4bd2-8021-d1baebf52d2e",
+              "title": "Runtime Lamp State and Memory Management",
+              "slug": "runtime-lamp-state-and-memory-management",
+              "type": "page",
+              "order": 5,
+              "source_metadata": {
+                "resources": [
+                  {
+                    "resource_id": "76770daa-0ba2-41f9-94c4-7fb53aeeb0b3",
+                    "resource_name": "src/main.cpp",
+                    "resource_type": "repository",
+                    "content_hash": "37779d39825b308f93ccc439b8962d3074e1bea4f89b72f3e323b26047a051bd",
+                    "source_version": "728068df8b8172ec32ce5cf85eaf79235592484c:d7d1807276285f040d6e0da269d6c04cc075b0a2"
+                  }
+                ],
+                "generated_at": "2026-12-01T17:06:35.624192+00:00"
+              },
+              "metadata": {},
+              "metadata_visibility": {
+                "show_author": true,
+                "show_reading_time": true,
+                "show_publish_date": true,
+                "show_update_date": true,
+                "show_tags": true
+              },
+              "content_path": "v1/documentation/configuration-and-profiles/runtime-lamp-state-and-memory-management.mdx"
+            },
+            {
+              "id": "ba3ccbb6-cf1c-4f4e-91c0-2d02b64e6e0a",
+              "section_id": "beefae74-4808-490a-b2e8-75340b08a4ea",
+              "title": "Web Interface and Telemetry",
+              "slug": "web-interface-and-telemetry",
+              "type": "folder",
+              "icon": "pi pi-desktop",
+              "order": 7,
+              "source_metadata": {},
+              "metadata": {},
+              "metadata_visibility": {
+                "show_author": true,
+                "show_reading_time": true,
+                "show_publish_date": true,
+                "show_update_date": true,
+                "show_tags": true
+              },
+              "content_path": "v1/documentation/web-interface-and-telemetry/index.mdx"
+            },
+            {
+              "id": "1f56f4d2-7376-424a-803c-e7166f1fd052",
+              "section_id": "beefae74-4808-490a-b2e8-75340b08a4ea",
+              "parent_id": "ba3ccbb6-cf1c-4f4e-91c0-2d02b64e6e0a",
+              "title": "Web UI and Management Interface Overview",
+              "slug": "web-ui-and-management-interface-overview",
+              "type": "page",
+              "order": 0,
+              "source_metadata": {
+                "resources": [
+                  {
+                    "resource_id": "76770daa-0ba2-41f9-94c4-7fb53aeeb0b3",
+                    "resource_name": "src/web.h",
+                    "resource_type": "repository",
+                    "content_hash": "546b508b0d191fbcbb08388e86e2bed653981dc88091a65cf2a540f3b717a203",
+                    "source_version": "728068df8b8172ec32ce5cf85eaf79235592484c:5688104cbcbe337d726e4e4f615d2ba58f6260a4"
+                  }
+                ],
+                "generated_at": "2026-12-01T17:06:38.574405+00:00"
+              },
+              "metadata": {},
+              "metadata_visibility": {
+                "show_author": true,
+                "show_reading_time": true,
+                "show_publish_date": true,
+                "show_update_date": true,
+                "show_tags": true
+              },
+              "content_path": "v1/documentation/web-interface-and-telemetry/web-ui-and-management-interface-overview.mdx"
+            },
+            {
+              "id": "840e6e29-1c7f-4387-912f-40e228cd49d6",
+              "section_id": "beefae74-4808-490a-b2e8-75340b08a4ea",
+              "parent_id": "ba3ccbb6-cf1c-4f4e-91c0-2d02b64e6e0a",
+              "title": "Web Server API and Network Routing",
+              "slug": "web-server-api-and-network-routing",
+              "type": "page",
+              "order": 1,
+              "source_metadata": {
+                "resources": [
+                  {
+                    "resource_id": "76770daa-0ba2-41f9-94c4-7fb53aeeb0b3",
+                    "resource_name": "src/web.cpp",
+                    "resource_type": "repository",
+                    "content_hash": "399f7bc4c420bab871986b48a4a2884c91ffa3a39cbaae056c79c3d599df8a5e",
+                    "source_version": "728068df8b8172ec32ce5cf85eaf79235592484c:2f2d6a8b40b3f05655ecbb88abc39c191f1c28b8"
+                  }
+                ],
+                "generated_at": "2026-12-01T17:06:39.215957+00:00"
+              },
+              "metadata": {},
+              "metadata_visibility": {
+                "show_author": true,
+                "show_reading_time": true,
+                "show_publish_date": true,
+                "show_update_date": true,
+                "show_tags": true
+              },
+              "content_path": "v1/documentation/web-interface-and-telemetry/web-server-api-and-network-routing.mdx"
+            },
+            {
+              "id": "9e8b0b06-0afe-41b5-be2a-8e7e3ae4b044",
+              "section_id": "beefae74-4808-490a-b2e8-75340b08a4ea",
+              "parent_id": "ba3ccbb6-cf1c-4f4e-91c0-2d02b64e6e0a",
+              "title": "Web Server API and Endpoints",
+              "slug": "web-server-api-and-endpoints",
+              "type": "page",
+              "order": 2,
+              "source_metadata": {
+                "resources": [
+                  {
+                    "resource_id": "76770daa-0ba2-41f9-94c4-7fb53aeeb0b3",
+                    "resource_name": "src/web.cpp",
+                    "resource_type": "repository",
+                    "content_hash": "399f7bc4c420bab871986b48a4a2884c91ffa3a39cbaae056c79c3d599df8a5e",
+                    "source_version": "728068df8b8172ec32ce5cf85eaf79235592484c:2f2d6a8b40b3f05655ecbb88abc39c191f1c28b8"
+                  }
+                ],
+                "generated_at": "2026-12-01T17:06:38.971898+00:00"
+              },
+              "metadata": {},
+              "metadata_visibility": {
+                "show_author": true,
+                "show_reading_time": true,
+                "show_publish_date": true,
+                "show_update_date": true,
+                "show_tags": true
+              },
+              "content_path": "v1/documentation/web-interface-and-telemetry/web-server-api-and-endpoints.mdx"
+            },
+            {
+              "id": "d8b4d93e-2cd1-4224-8d42-77d50c0b8e72",
+              "section_id": "beefae74-4808-490a-b2e8-75340b08a4ea",
+              "parent_id": "ba3ccbb6-cf1c-4f4e-91c0-2d02b64e6e0a",
+              "title": "Web Server and OTA Firmware Management",
+              "slug": "web-server-and-ota-firmware-management",
+              "type": "page",
+              "order": 3,
+              "source_metadata": {
+                "resources": [
+                  {
+                    "resource_id": "76770daa-0ba2-41f9-94c4-7fb53aeeb0b3",
+                    "resource_name": "src/web.cpp",
+                    "resource_type": "repository",
+                    "content_hash": "399f7bc4c420bab871986b48a4a2884c91ffa3a39cbaae056c79c3d599df8a5e",
+                    "source_version": "728068df8b8172ec32ce5cf85eaf79235592484c:2f2d6a8b40b3f05655ecbb88abc39c191f1c28b8"
+                  }
+                ],
+                "generated_at": "2026-12-01T17:06:38.335822+00:00"
+              },
+              "metadata": {},
+              "metadata_visibility": {
+                "show_author": true,
+                "show_reading_time": true,
+                "show_publish_date": true,
+                "show_update_date": true,
+                "show_tags": true
+              },
+              "content_path": "v1/documentation/web-interface-and-telemetry/web-server-and-ota-firmware-management.mdx"
+            },
+            {
+              "id": "e17aea48-ea12-4582-b291-5c0f2a8543bf",
+              "section_id": "beefae74-4808-490a-b2e8-75340b08a4ea",
+              "parent_id": "ba3ccbb6-cf1c-4f4e-91c0-2d02b64e6e0a",
+              "title": "Web Interface and Telemetry API",
+              "slug": "web-interface-and-telemetry-api",
+              "type": "page",
+              "order": 4,
+              "source_metadata": {
+                "resources": [
+                  {
+                    "resource_id": "76770daa-0ba2-41f9-94c4-7fb53aeeb0b3",
+                    "resource_name": "src/main.cpp",
+                    "resource_type": "repository",
+                    "content_hash": "37779d39825b308f93ccc439b8962d3074e1bea4f89b72f3e323b26047a051bd",
+                    "source_version": "728068df8b8172ec32ce5cf85eaf79235592484c:d7d1807276285f040d6e0da269d6c04cc075b0a2"
+                  }
+                ],
+                "generated_at": "2026-12-01T17:06:38.663912+00:00"
+              },
+              "metadata": {},
+              "metadata_visibility": {
+                "show_author": true,
+                "show_reading_time": true,
+                "show_publish_date": true,
+                "show_update_date": true,
+                "show_tags": true
+              },
+              "content_path": "v1/documentation/web-interface-and-telemetry/web-interface-and-telemetry-api.mdx"
+            },
+            {
+              "id": "14ce390b-efa3-4a72-9b23-efcacdfa50bf",
+              "section_id": "beefae74-4808-490a-b2e8-75340b08a4ea",
+              "parent_id": "ba3ccbb6-cf1c-4f4e-91c0-2d02b64e6e0a",
+              "title": "Wi-Fi Connectivity and System State",
+              "slug": "wi-fi-connectivity-and-system-state",
+              "type": "page",
+              "order": 5,
+              "source_metadata": {
+                "resources": [
+                  {
+                    "resource_id": "76770daa-0ba2-41f9-94c4-7fb53aeeb0b3",
+                    "resource_name": "src/web.cpp",
+                    "resource_type": "repository",
+                    "content_hash": "399f7bc4c420bab871986b48a4a2884c91ffa3a39cbaae056c79c3d599df8a5e",
+                    "source_version": "728068df8b8172ec32ce5cf85eaf79235592484c:2f2d6a8b40b3f05655ecbb88abc39c191f1c28b8"
+                  }
+                ],
+                "generated_at": "2026-12-01T17:06:38.092517+00:00"
+              },
+              "metadata": {},
+              "metadata_visibility": {
+                "show_author": true,
+                "show_reading_time": true,
+                "show_publish_date": true,
+                "show_update_date": true,
+                "show_tags": true
+              },
+              "content_path": "v1/documentation/web-interface-and-telemetry/wi-fi-connectivity-and-system-state.mdx"
+            },
+            {
+              "id": "e69e9a51-c220-4116-be18-bc2fee66e61e",
+              "section_id": "beefae74-4808-490a-b2e8-75340b08a4ea",
+              "title": "Advanced LED Rendering and Drivers",
+              "slug": "advanced-led-rendering-and-drivers",
+              "type": "folder",
+              "icon": "pi pi-code",
+              "order": 8,
+              "source_metadata": {},
+              "metadata": {},
+              "metadata_visibility": {
+                "show_author": true,
+                "show_reading_time": true,
+                "show_publish_date": true,
+                "show_update_date": true,
+                "show_tags": true
+              },
+              "content_path": "v1/documentation/advanced-led-rendering-and-drivers/index.mdx"
+            },
+            {
+              "id": "6c59053f-ce04-4c72-ae8d-db44f4eccfed",
+              "section_id": "beefae74-4808-490a-b2e8-75340b08a4ea",
+              "parent_id": "e69e9a51-c220-4116-be18-bc2fee66e61e",
+              "title": "ESP32-S3 RMT LED Driver Details",
+              "slug": "esp32-s3-rmt-led-driver-details",
+              "type": "page",
+              "order": 0,
+              "source_metadata": {
+                "resources": [
+                  {
+                    "resource_id": "76770daa-0ba2-41f9-94c4-7fb53aeeb0b3",
+                    "resource_name": "src/led_rmt.cpp",
+                    "resource_type": "repository",
+                    "content_hash": "2461053044e4ef5a3106baf3955e2eb969d2a06566060614b225ee612b1bc15e",
+                    "source_version": "728068df8b8172ec32ce5cf85eaf79235592484c:f864d218130816b6dfd1e4809e90cc9c9b9680ea"
+                  }
+                ],
+                "generated_at": "2026-12-01T17:06:39.779988+00:00"
+              },
+              "metadata": {},
+              "metadata_visibility": {
+                "show_author": true,
+                "show_reading_time": true,
+                "show_publish_date": true,
+                "show_update_date": true,
+                "show_tags": true
+              },
+              "content_path": "v1/documentation/advanced-led-rendering-and-drivers/esp32-s3-rmt-led-driver-details.mdx"
+            },
+            {
+              "id": "dca4546f-9ad6-49ef-80b2-07ff3cb2ad37",
+              "section_id": "beefae74-4808-490a-b2e8-75340b08a4ea",
+              "parent_id": "e69e9a51-c220-4116-be18-bc2fee66e61e",
+              "title": "LED Driver Integration and Timing",
+              "slug": "led-driver-integration-and-timing",
+              "type": "page",
+              "order": 1,
+              "source_metadata": {
+                "resources": [
+                  {
+                    "resource_id": "76770daa-0ba2-41f9-94c4-7fb53aeeb0b3",
+                    "resource_name": "src/main.cpp",
+                    "resource_type": "repository",
+                    "content_hash": "37779d39825b308f93ccc439b8962d3074e1bea4f89b72f3e323b26047a051bd",
+                    "source_version": "728068df8b8172ec32ce5cf85eaf79235592484c:d7d1807276285f040d6e0da269d6c04cc075b0a2"
+                  }
+                ],
+                "generated_at": "2026-12-01T17:06:39.452964+00:00"
+              },
+              "metadata": {},
+              "metadata_visibility": {
+                "show_author": true,
+                "show_reading_time": true,
+                "show_publish_date": true,
+                "show_update_date": true,
+                "show_tags": true
+              },
+              "content_path": "v1/documentation/advanced-led-rendering-and-drivers/led-driver-integration-and-timing.mdx"
+            },
+            {
+              "id": "eaa97249-5329-4a3e-aa58-98292b3439ae",
+              "section_id": "beefae74-4808-490a-b2e8-75340b08a4ea",
+              "parent_id": "e69e9a51-c220-4116-be18-bc2fee66e61e",
+              "title": "LED Rendering, Power Management, and Testing",
+              "slug": "led-rendering-power-management-and-testing",
+              "type": "page",
+              "order": 2,
+              "source_metadata": {
+                "resources": [
+                  {
+                    "resource_id": "76770daa-0ba2-41f9-94c4-7fb53aeeb0b3",
+                    "resource_name": "src/main.cpp",
+                    "resource_type": "repository",
+                    "content_hash": "37779d39825b308f93ccc439b8962d3074e1bea4f89b72f3e323b26047a051bd",
+                    "source_version": "728068df8b8172ec32ce5cf85eaf79235592484c:d7d1807276285f040d6e0da269d6c04cc075b0a2"
+                  }
+                ],
+                "generated_at": "2026-12-01T17:06:40.502589+00:00"
+              },
+              "metadata": {},
+              "metadata_visibility": {
+                "show_author": true,
+                "show_reading_time": true,
+                "show_publish_date": true,
+                "show_update_date": true,
+                "show_tags": true
+              },
+              "content_path": "v1/documentation/advanced-led-rendering-and-drivers/led-rendering-power-management-and-testing.mdx"
+            },
+            {
+              "id": "1157b854-9f70-4077-9b6c-40d87436d24f",
+              "section_id": "beefae74-4808-490a-b2e8-75340b08a4ea",
+              "title": "Firmware Updates and Maintenance",
+              "slug": "firmware-updates-and-maintenance",
+              "type": "folder",
+              "icon": "fa fa-wrench",
+              "order": 9,
+              "source_metadata": {},
+              "metadata": {},
+              "metadata_visibility": {
+                "show_author": true,
+                "show_reading_time": true,
+                "show_publish_date": true,
+                "show_update_date": true,
+                "show_tags": true
+              },
+              "content_path": "v1/documentation/firmware-updates-and-maintenance/index.mdx"
+            },
+            {
+              "id": "0fdcc2db-0599-492b-90e2-f4d37edc9ddc",
+              "section_id": "beefae74-4808-490a-b2e8-75340b08a4ea",
+              "parent_id": "1157b854-9f70-4077-9b6c-40d87436d24f",
+              "title": "Firmware Updates and Version Management",
+              "slug": "firmware-updates-and-version-management",
+              "type": "page",
+              "order": 0,
+              "source_metadata": {
+                "resources": [
+                  {
+                    "resource_id": "76770daa-0ba2-41f9-94c4-7fb53aeeb0b3",
+                    "resource_name": "src/ota.h",
+                    "resource_type": "repository",
+                    "content_hash": "bc64d9d68ab1cf1d84778eb9f8d97ae323638ed49396126e59fa7b6db1b0698a",
+                    "source_version": "728068df8b8172ec32ce5cf85eaf79235592484c:d6350b2dc4ccc7dd74f86f79f6ac9156213467fc"
+                  }
+                ],
+                "generated_at": "2026-12-01T17:06:40.897496+00:00"
+              },
+              "metadata": {},
+              "metadata_visibility": {
+                "show_author": true,
+                "show_reading_time": true,
+                "show_publish_date": true,
+                "show_update_date": true,
+                "show_tags": true
+              },
+              "content_path": "v1/documentation/firmware-updates-and-maintenance/firmware-updates-and-version-management.mdx"
+            },
+            {
+              "id": "17471da1-0588-47a6-b479-c676ac6da5ea",
+              "section_id": "beefae74-4808-490a-b2e8-75340b08a4ea",
+              "parent_id": "1157b854-9f70-4077-9b6c-40d87436d24f",
+              "title": "Firmware Over-the-Air (OTA) Updates",
+              "slug": "firmware-over-the-air-ota-updates",
+              "type": "page",
+              "order": 1,
+              "source_metadata": {
+                "resources": [
+                  {
+                    "resource_id": "76770daa-0ba2-41f9-94c4-7fb53aeeb0b3",
+                    "resource_name": "src/ota.cpp",
+                    "resource_type": "repository",
+                    "content_hash": "0168a8c77eb06b84f03dea6e83de6fc393adb2e73d19d985df52a13828d1c4ff",
+                    "source_version": "728068df8b8172ec32ce5cf85eaf79235592484c:9b412c27a535942e19798b17279c8b321d393cc4"
+                  }
+                ],
+                "generated_at": "2026-12-01T17:06:42.352327+00:00"
+              },
+              "metadata": {},
+              "metadata_visibility": {
+                "show_author": true,
+                "show_reading_time": true,
+                "show_publish_date": true,
+                "show_update_date": true,
+                "show_tags": true
+              },
+              "content_path": "v1/documentation/firmware-updates-and-maintenance/firmware-over-the-air-ota-updates.mdx"
+            },
+            {
+              "id": "8d756d65-c882-4030-a85a-c67d25aedb23",
+              "section_id": "beefae74-4808-490a-b2e8-75340b08a4ea",
+              "parent_id": "1157b854-9f70-4077-9b6c-40d87436d24f",
+              "title": "Firmware Utilities and Flashing",
+              "slug": "firmware-utilities-and-flashing",
+              "type": "page",
+              "order": 2,
+              "source_metadata": {
+                "resources": [
+                  {
+                    "resource_id": "76770daa-0ba2-41f9-94c4-7fb53aeeb0b3",
+                    "resource_name": "firmware/README.md",
+                    "resource_type": "repository",
+                    "content_hash": "430c752537a9fba37b7ae4bbb5d2a6a9bd07921c4f38b8bd25c591e62945a37b",
+                    "source_version": "728068df8b8172ec32ce5cf85eaf79235592484c:9ef2a3a555a641d2a355709becb911da16d0c508"
+                  }
+                ],
+                "generated_at": "2026-12-01T17:06:41.869754+00:00"
+              },
+              "metadata": {},
+              "metadata_visibility": {
+                "show_author": true,
+                "show_reading_time": true,
+                "show_publish_date": true,
+                "show_update_date": true,
+                "show_tags": true
+              },
+              "content_path": "v1/documentation/firmware-updates-and-maintenance/firmware-utilities-and-flashing.mdx"
+            },
+            {
+              "id": "18e32cd9-47c8-4b7b-b3fb-fcdadda9fd96",
+              "section_id": "beefae74-4808-490a-b2e8-75340b08a4ea",
+              "parent_id": "1157b854-9f70-4077-9b6c-40d87436d24f",
+              "title": "Build Scripts and UI Asset Embedding",
+              "slug": "build-scripts-and-ui-asset-embedding",
+              "type": "page",
+              "order": 3,
+              "source_metadata": {
+                "resources": [
+                  {
+                    "resource_id": "76770daa-0ba2-41f9-94c4-7fb53aeeb0b3",
+                    "resource_name": "tools/build_date.py",
+                    "resource_type": "repository",
+                    "content_hash": "17e1ed6dd62b331171d21a6f3ef2fc9b44d50f459d0891062e740fa18e2bef95",
+                    "source_version": "728068df8b8172ec32ce5cf85eaf79235592484c:a336b128180481cc945afafb53ee53af90b6d92b"
+                  }
+                ],
+                "generated_at": "2026-12-01T17:06:42.750494+00:00"
+              },
+              "metadata": {},
+              "metadata_visibility": {
+                "show_author": true,
+                "show_reading_time": true,
+                "show_publish_date": true,
+                "show_update_date": true,
+                "show_tags": true
+              },
+              "content_path": "v1/documentation/firmware-updates-and-maintenance/build-scripts-and-ui-asset-embedding.mdx"
+            },
+            {
+              "id": "9b7c80fe-876c-4481-a1e0-0b921d4d7c4b",
+              "section_id": "beefae74-4808-490a-b2e8-75340b08a4ea",
+              "title": "Troubleshooting and Diagnostics",
+              "slug": "troubleshooting-and-diagnostics",
+              "type": "folder",
+              "icon": "pi pi-exclamation-triangle",
+              "order": 10,
+              "source_metadata": {},
+              "metadata": {},
+              "metadata_visibility": {
+                "show_author": true,
+                "show_reading_time": true,
+                "show_publish_date": true,
+                "show_update_date": true,
+                "show_tags": true
+              },
+              "content_path": "v1/documentation/troubleshooting-and-diagnostics/index.mdx"
+            },
+            {
+              "id": "b021fb13-e781-41b1-b2ae-a6cce755827e",
+              "section_id": "beefae74-4808-490a-b2e8-75340b08a4ea",
+              "parent_id": "9b7c80fe-876c-4481-a1e0-0b921d4d7c4b",
+              "title": "Troubleshooting Common Issues",
+              "slug": "troubleshooting-common-issues",
+              "type": "page",
+              "order": 0,
+              "source_metadata": {
+                "resources": [
+                  {
+                    "resource_id": "76770daa-0ba2-41f9-94c4-7fb53aeeb0b3",
+                    "resource_name": "README.md",
+                    "resource_type": "repository",
+                    "content_hash": "0db6c7aab2f943058d0042dedb29fdfd1a65068d732deca7132a6c41d6ff6c8f",
+                    "source_version": "728068df8b8172ec32ce5cf85eaf79235592484c:4b9e3f141735d26db5c844349e741a514b5ed2f4"
+                  }
+                ],
+                "generated_at": "2026-12-01T17:06:43.479899+00:00"
+              },
+              "metadata": {},
+              "metadata_visibility": {
+                "show_author": true,
+                "show_reading_time": true,
+                "show_publish_date": true,
+                "show_update_date": true,
+                "show_tags": true
+              },
+              "content_path": "v1/documentation/troubleshooting-and-diagnostics/troubleshooting-common-issues.mdx"
+            },
+            {
+              "id": "7cbe7cfd-1a98-4d82-847f-18af3db13304",
+              "section_id": "beefae74-4808-490a-b2e8-75340b08a4ea",
+              "parent_id": "9b7c80fe-876c-4481-a1e0-0b921d4d7c4b",
+              "title": "LED Testing, Diagnostics, and Configuration",
+              "slug": "led-testing-diagnostics-and-configuration",
+              "type": "page",
+              "order": 1,
+              "source_metadata": {
+                "resources": [
+                  {
+                    "resource_id": "76770daa-0ba2-41f9-94c4-7fb53aeeb0b3",
+                    "resource_name": "src/main.cpp",
+                    "resource_type": "repository",
+                    "content_hash": "37779d39825b308f93ccc439b8962d3074e1bea4f89b72f3e323b26047a051bd",
+                    "source_version": "728068df8b8172ec32ce5cf85eaf79235592484c:d7d1807276285f040d6e0da269d6c04cc075b0a2"
+                  }
+                ],
+                "generated_at": "2026-12-01T17:06:43.642235+00:00"
+              },
+              "metadata": {},
+              "metadata_visibility": {
+                "show_author": true,
+                "show_reading_time": true,
+                "show_publish_date": true,
+                "show_update_date": true,
+                "show_tags": true
+              },
+              "content_path": "v1/documentation/troubleshooting-and-diagnostics/led-testing-diagnostics-and-configuration.mdx"
+            },
+            {
+              "id": "3a770547-0481-4f51-b071-a0d633b994ad",
+              "section_id": "beefae74-4808-490a-b2e8-75340b08a4ea",
+              "parent_id": "9b7c80fe-876c-4481-a1e0-0b921d4d7c4b",
+              "title": "Diagnostic Tools and OTA Updates",
+              "slug": "diagnostic-tools-and-ota-updates",
+              "type": "page",
+              "order": 2,
+              "source_metadata": {
+                "resources": [
+                  {
+                    "resource_id": "76770daa-0ba2-41f9-94c4-7fb53aeeb0b3",
+                    "resource_name": "tools/web_check.py",
+                    "resource_type": "repository",
+                    "content_hash": "92d68c379b1d4d05a2f6668910955e55dca1f06738b84d67722de1c63af242a1",
+                    "source_version": "728068df8b8172ec32ce5cf85eaf79235592484c:03e88f18b575f40a1a946c9866c0919601e92500"
+                  }
+                ],
+                "generated_at": "2026-12-01T17:06:43.637466+00:00"
+              },
+              "metadata": {},
+              "metadata_visibility": {
+                "show_author": true,
+                "show_reading_time": true,
+                "show_publish_date": true,
+                "show_update_date": true,
+                "show_tags": true
+              },
+              "content_path": "v1/documentation/troubleshooting-and-diagnostics/diagnostic-tools-and-ota-updates.mdx"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

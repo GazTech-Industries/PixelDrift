@@ -1,0 +1,82 @@
+Managing pixel timings and driver configurations ensures your LED strips display colors accurately and run smoothly. This guide walks you through FastLED chipsets, pin mappings, and the custom PixelDrift RMT driver setup.
+
+## Understanding LED Timings and Supported Chipsets
+
+Different LED strips require precise timing signals to communicate color data. PixelDrift groups compatible chips together to keep your firmware lightweight and responsive.
+
+| Timing Group | Supported Chipsets | Description |
+|--------------|-------------------|-------------|
+| **WS2812** | `WS2812B`, `WS2812`, `WS2813`, `WS2815` | Standard 800 kHz protocol used by most modern pixel strips. |
+| **SK6812** | `SK6812`, `WS2814`, `SM16703` | Grouped timing profile; supports RGBW configurations. |
+| **WS2811** | `WS2811`, `APA104` | Legacy 800 kHz protocol using FastLED's dedicated WS2811 driver. |
+| **WS2811 (400 kHz)** | `WS2811` (Low speed) | Slower 400 kHz timing profile for specific long-distance runs. |
+| **APA106** | `APA106`, `PL9823` | Near-identical timing profile tailored for 5mm and 8mm round LEDs. |
+
+> [!NOTE]
+> FastLED compiles the data pin and chipset timing at build time. When you configure your strips in `config.json`, the firmware automatically selects the correct optimized profile for your hardware.
+
+## Choosing Your LED Driver
+
+PixelDrift supports two primary driver modes depending on your performance needs:
+
+- **FastLED Driver**: The standard rendering engine handling basic brightness, dithering, and color order corrections.
+- **PixelDrift RMT Driver**: A custom hardware-accelerated driver designed to offload pixel transmission, providing real-time statistics and strict timing guarantees on supported microcontrollers.
+
+<Card title="Driver Performance Stats" icon="pi pi-chart-line" href="#monitoring-driver-health">
+PixelDrift monitors frame refills every 5 seconds, logging any lagging frames or buffer glitches directly to the terminal.
+</Card>
+
+## Configuring Pin Mappings and Outputs
+
+Each hardware output on your board is assigned to a specific GPIO pin. You can define and verify your pin assignments directly within your setup configuration.
+
+```cpp
+// Default output pin mappings for custom pixel strips
+b.defaultOutputPin[pixeldrift::OUT_CAR_RGB]   = RGB_LED_PIN;
+b.defaultOutputPin[pixeldrift::OUT_UNDERGLOW] = UG_LED_PIN;
+b.defaultOutputPin[pixeldrift::OUT_CAR_RGBW]  = RGBW_LED_PIN;
+b.defaultOutputPin[pixeldrift::OUT_SPECTATOR] = SPEC_LED_PIN;
+```
+
+<Steps>
+<Step title="Define your pixel count">
+Ensure your `config.json` specifies a non-zero pixel count for each active strip you wish to drive.
+</Step>
+<Step title="Assign your GPIO pins">
+Verify that each strip points to a valid board pin. Unassigned pins or strips with a count of zero remain powered off to conserve resources.
+</Step>
+<Step title="Select your chipset and color order">
+Match the `chip` parameter to your physical LED hardware so the firmware applies the correct nanosecond timing profile.
+</Step>
+</Steps>
+
+## Monitoring Driver Health
+
+If you are using the PixelDrift RMT driver, the system tracks frame timing slack to help you identify performance bottlenecks before they cause visible flickering.
+
+```cpp
+// Example of the 5-second health check loop
+static void serviceLedDriverStats(){
+    if (ledDriverInUse != pixeldrift::LED_DRIVER_PIXELDRIFT){
+        return;
+    }
+    // Logs frame cuts, glitches, and closest refill slack in microseconds
+}
+```
+
+> [!TIP]
+> Keep an eye on your system terminal logs. If you notice frequent "cut short" warnings, consider lowering your total pixel count per channel or optimizing your animation frame rates.
+
+## Frequently Asked Questions
+
+<Accordion>
+<AccordionTab title="What happens if I don't assign a pin to an LED output?">
+If an output pin is set to `PIN_NONE` or has a pixel count of zero, PixelDrift safely skips initialization and leaves that output turned off.
+</AccordionTab>
+<AccordionTab title="Can I run FastLED and PixelDrift RMT drivers simultaneously?">
+No. PixelDrift prevents running both drivers at the same time on the same hardware resources to avoid signal contention and memory conflicts on the RMT peripheral.
+</AccordionTab>
+<AccordionTab title="How are RGBW strips handled?">
+Regardless of the base chipset timing, the driver automatically manages white channel calibration and byte ordering as soon as an RGBW output configuration is detected.
+</AccordionTab>
+</Accordion>

@@ -1,0 +1,78 @@
+Proper configuration management keeps your device running smoothly and safely. This guide covers how configuration parameters are validated, securely saved using atomic file operations, and tracked through system logging.
+
+## Understanding Configuration Validation
+
+When the system loads your configuration, it automatically runs validation checks to ensure all parameters stay within safe operational boundaries. If any setting is out of range, the system clamps it to a valid default value rather than failing to start.
+
+Key areas validated during startup include:
+- **Lamp and LED Outputs:** Ensures pixel counts, color orders, and chip selections match hardware limits.
+- **Radio Control (RC):** Validates channel counts, signal calibration ranges, and deadbands.
+- **Wi-Fi Settings:** Confirms network passwords meet security requirements (such as WPA2 minimum lengths) and tidies up suffixes.
+- **Power Limits:** Restricts board and LED milliamps to safe thresholds to prevent hardware damage.
+
+> [!TIP]
+> If a configuration file is corrupted or unreadable, the system automatically saves a backup of the broken file to prevent data loss and safely loads build defaults.
+
+## Atomic File Saves
+
+To protect your device against unexpected power failures or interruptions, the system uses an atomic saving method. Instead of overwriting your current settings file directly, it follows a safe multi-step process.
+
+<Steps>
+<Step title="Prepare Data">
+The current configuration is validated and converted into a structured JSON document.
+</Step>
+<Step title="Write to Temporary File">
+The serialized configuration is written to a temporary file (`config.tmp`).
+</Step>
+<Step title="Atomic Swap">
+Once writing completes successfully, the old configuration file is removed and the temporary file is renamed to the primary configuration path.
+</Step>
+</Steps>
+
+> [!NOTE]
+> This pattern ensures a power cut during the save process will never leave you with a half-written, corrupted configuration file.
+
+## Managing Profiles
+
+Beyond the primary configuration, the system supports independent profile slots stored on the file system. Each profile can be loaded, managed, or reset independently.
+
+| Feature | Description |
+| :--- | :--- |
+| **Storage Path** | Profiles are stored sequentially as `/profile1.json`, `/profile2.json`, and so on. |
+| **Slot Detection** | The system automatically checks if a profile slot exists and reads its title safely. |
+| **Factory Reset** | You can clear saved configurations and restore factory defaults at any time. |
+
+## Viewing System Summaries and Logs
+
+The logging and summary system outputs detailed configuration diagnostics directly to your log stream. This makes it easy to inspect active LED channels, power limitations, RC protocol states, and auxiliary assignments.
+
+Here is an example of how you can initialize the configuration subsystem with a logging output:
+
+```cpp
+#include <Arduino.h>
+
+// Initialize configuration and mount LittleFS with a logging target
+void setup() {
+    Serial.begin(115200);
+    
+    if (configBegin(Serial)) {
+        // Print a full summary of active settings to the serial monitor
+        configPrintSummary(Serial);
+    } else {
+        Serial.println("Failed to initialize configuration system.");
+    }
+}
+
+void loop() {
+    // Main application loop
+}
+```
+
+<Accordion>
+<AccordionTab title="What happens if the file system fails to mount?">
+If LittleFS fails to mount on startup, the system will log a warning, fall back to safe built-in build defaults, and continue running so you can troubleshoot the storage partition.
+</AccordionTab>
+<AccordionTab title="When does the system require a reboot?">
+Changes to core hardware pins, LED chip types, total lamp counts, RC protocols, or Wi-Fi credentials require a system reboot to apply safely. The `configNeedsReboot` function detects these changes automatically.
+</AccordionTab>
+</Accordion>

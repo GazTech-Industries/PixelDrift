@@ -1,0 +1,76 @@
+Understanding how your lighting system manages internal states, lamp modes, and persistent memory helps you customize and troubleshoot your setup. This guide covers how lamp behaviors are categorized, how states switch during runtime, and how preferences are saved.
+
+## Lamp Types and Modes
+
+Every lamp on your vehicle is assigned a specific function and can switch between different operational modes depending on what your car is doing (such as braking, reversing, or turning).
+
+### Lamp Types
+The system categorizes lamps by their role on the vehicle:
+
+| Lamp Type | Description |
+|-----------|-------------|
+| `HEADLIGHT` | Front illumination, supports high-beam and fade effects. |
+| `SIDELIGHT` | Marker and running lights. |
+| `BRAKELIGHT` | Activates when braking or slowing down. |
+| `REVERSELIGHT` | Illuminates when the vehicle is in reverse. |
+| `TURN_LEFT` / `TURN_RIGHT` | Direction indicators for signaling turns and hazards. |
+| `EXHAUST` | Special effect lighting for exhaust or turbo flames. |
+| `FOGLIGHT` | Optional fog lamps. |
+| `STATUS` | System status indicator that remains lit even when general LED power is toggled off. |
+
+### Lamp Modes
+During runtime, each lamp transitions between three distinct color states:
+
+1. **Running (`LAMP_RUNNING`)**: The standard color displayed during normal driving or idle conditions.
+2. **Function (`LAMP_FUNCTION`)**: The active state color triggered by an action (e.g., bright brake red, reverse white, or indicator flashing).
+3. **Dark (`LAMP_DARK`)**: The off or dimmed state when the lamp is inactive.
+
+## Runtime State Machine
+
+The vehicle transitions through several operational states (`CarStates`) based on receiver inputs, throttle position, and steering angles. 
+
+```flowchart TD
+    A["IDLING"] -->|Throttle Applied| B["DRIVING"]
+    B -->|Brake Input| C["BRAKING"]
+    B -->|Reverse Signal| D["REVERSING"]
+    B -->|High Throttle| E["TURBO"]
+    B -->|Steering Input| F["TURNING"]
+> [!NOTE]
+> State changes happen instantly on the next frame. Color values are read live from your configuration, meaning any updates made via the web interface apply immediately.
+```
+
+## Persistent Storage and Preferences
+
+When configured with persistent storage enabled (`SAVE_DATA`), the system uses the ESP32 `Preferences` library to save user settings across reboots. This ensures that custom brightness levels and setup flags aren't lost when you power down the vehicle.
+
+### Saved Data Keys
+
+| Key | Type | Description |
+|     |      |             |
+| `firstset` | Byte | Tracks whether initial setup has been completed. |
+| `ugValMan` | Byte | Manual underglow brightness level. |
+| `ugHueMan` | Byte | Last saved underglow hue value. |
+
+> [!TIP]
+> If you are upgrading from older software versions (prior to `1.6.0`), the system automatically migrates legacy underglow brightness settings into your primary `config.json` file on first boot.
+
+### Reading and Writing Saved Data
+
+Developers and advanced users can interact with the storage helper functions directly in the firmware:
+
+```cpp
+// Example: Reading a saved byte with a fallback default value
+uint8_t brightness = GetSaveData_byte("ugValMan", 128);
+
+// Example: Saving a boolean preference
+PutSaveData_bool("ugToCfg", true);
+```
+
+<Accordion>
+<AccordionTab title="Why does the status LED stay on when other lights turn off?">
+To ensure you can always monitor system health and connectivity, lamps of type `STATUS` ignore general LED power shutdowns (`LEDpwr`) and remain lit as long as the device has power.
+</AccordionTab>
+<AccordionTab title="Can I add custom lamp types?">
+Lamp types are predefined in the `LampType` enumeration. To modify how existing types behave, adjust their assigned color slots in your configuration or update the runtime logic in the source code.
+</AccordionTab>
+</Accordion>

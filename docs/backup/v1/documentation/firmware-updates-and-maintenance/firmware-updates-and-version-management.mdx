@@ -1,0 +1,116 @@
+Keeping your PixelDrift firmware up to date ensures your board runs smoothly with the latest features, bug fixes, and hardware support. This guide covers everything you need to know about flashing over USB, updating wirelessly, compiling locally, and managing your software versions.
+
+## Which File Do I Need?
+
+Before you begin an installation or update, make sure you have the correct file for your specific board (`esp32s3_supermini`, `seeed_xiao_esp32s3`, or `seeed_xiao_esp32c3`). Mixing up board files or choosing the wrong type will cause the updater to refuse the file.
+
+| File | What it is | Use it for |
+|---|---|---|
+| `firmware-factory.bin` (`...-factory.bin`) | Bootloader, partition table, OTA selector, and app in one complete image | First-time installation over USB, flashed at address `0x0` |
+| `firmware.bin` (`...-v<version>.bin`) | The application code only | Wireless OTA updates, or USB updates flashed at `0x10000` |
+
+> [!WARNING]
+> Always verify your board model before flashing. XIAO firmware will not run on a SuperMini board, and the Wi-Fi updater will block incompatible files.
+
+---
+
+## Installing Firmware Over USB
+
+Your very first installation—or recovering a board that won't boot—requires a USB connection. 
+
+If your board doesn't connect automatically, put it in download mode: hold the **BOOT** button, press and release **RESET** (or plug in the USB cable while holding BOOT), then let go.
+
+<Steps>
+<Step title="Connect via browser or tool">
+Open a compatible browser (like Chrome or Edge) and navigate to <a href="https://espressif.github.io/esptool-js/" target="_blank">ESP Tool (esptool-js)</a>, then click **Connect** and choose your board's serial port.
+</Step>
+<Step title="Select the factory binary">
+Add your `firmware-factory.bin` file and set the flash address to **0x0**.
+</Step>
+<Step title="Program the board">
+Click **Program** to flash the device. Once finished, press the **RESET** button on your board.
+</Step>
+</Steps>
+
+If you prefer using the command line with `esptool`, run the following command:
+
+```sh
+esptool --chip esp32s3 write-flash 0x0 pixeldrift-seeed_xiao_esp32s3-v1.0.0-factory.bin
+```
+
+*(Note: Use `--chip esp32c3` if you are using the C3 variant).*
+
+---
+
+## Wireless OTA Updates (Over-the-Air)
+
+Once you are running version 1.0.0 or later, you can update your firmware directly over Wi-Fi without needing a USB cable.
+
+<Steps>
+<Step title="Download the update">
+Download the `firmware.bin` file designated for your specific board from the project's repository.
+</Step>
+<Step title="Connect to your car">
+Join your car's Wi-Fi network with your computer or phone.
+</Step>
+<Step title="Open the setup page">
+Navigate to *Settings > Setup > Firmware* in your browser.
+</Step>
+<Step title="Upload and install">
+Click **Choose firmware.bin...**, select your file, and click **Install**. The system will verify the image, write it to the backup slot safely while your lights keep running, and automatically reboot into the new version.
+</Step>
+</Steps>
+
+> [!TIP]
+> **Safety First:** If an upload is interrupted or fails verification, your car safely keeps the currently running firmware. Current builds also feature automated crash rollback—if new firmware fails to boot properly within 5 seconds, the system automatically reverts to the previous working version.
+
+---
+
+## Local Compilation with PlatformIO
+
+If you want to customize the code or build firmware locally, you can use PlatformIO.
+
+<Steps>
+<Step title="Install PlatformIO">
+Install <a href="https://platformio.org/" target="_blank">PlatformIO</a> as a VS Code extension or via command line (`pip install platformio`).
+</Step>
+<Step title="Build the project">
+Open the repository root in your terminal and run the build command for your target board:
+```sh
+pio run -e seeed_xiao_esp32s3
+```
+</Step>
+<Step title="Flash and monitor">
+To build and flash directly over USB, run:
+```sh
+pio run -e seeed_xiao_esp32s3 -t upload
+```
+To view real-time logs, open the serial monitor:
+```sh
+pio device monitor -b 115200
+```
+</Step>
+</Steps>
+
+---
+
+## Version Management
+
+PixelDrift follows a standard `MAJOR.MINOR.FIX` versioning structure. You can locate and modify the version near the top of `src/main.cpp`:
+
+```cpp
+#define VERSION_MAJOR 0
+#define VERSION_MINOR 8
+#define VERSION_FIX 1
+```
+
+The system combines this version number with the compilation date to display your build information (for example, **Build Ver 0.8.1 26.11.2026**) on the welcome page, setup screen, and boot serial logs.
+
+<Accordion>
+<AccordionTab title="How do I revert to a previous version manually?">
+If your board supports rollback and has a working backup slot, you can trigger a manual downgrade via the setup screen by selecting the **Go back to x.y.z** option.
+</AccordionTab>
+<AccordionTab title="Can I edit files in the firmware folder directly?">
+No. The `firmware/` folder is managed automatically by automated CI builds. Do not edit files there manually, and always remember to pull the latest changes before pushing updates to `main`.
+</AccordionTab>
+</Accordion>

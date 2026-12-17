@@ -1,0 +1,65 @@
+Encountering a hiccup with your PixelDrift setup? This guide covers the most common troubleshooting steps for Wi-Fi connections, receiver signals, and hardware configurations to get you back on track quickly.
+
+## Wi-Fi and Connection Issues
+
+Wi-Fi and browser connection problems are usually related to timing windows or mobile network interference. Check the table below for quick resolutions.
+
+| Problem | Solution |
+|---|---|
+| **Can't see the car's Wi-Fi** | Look for `PixelDrift-XXXX`. Join within the 2-minute window after power-up. If it expires, power-cycle the board. On a XIAO board, make sure the antenna is fitted. |
+| **Phone joins, but the page won't load** | Navigate directly to `http://192.168.4.1` (ensure you use `http` and not `https`). Accept any prompts to "stay connected without internet," and try turning off mobile data briefly. |
+| **Page stalls or lags** | Run `tools/web_check.py` from a laptop connected to the car's Wi-Fi to test response times. If it runs cleanly, the bottleneck is your phone's connection. |
+| **Wi-Fi update refused** | Ensure you are uploading the correct `firmware.bin` file (not `-factory`) built specifically for your board. |
+
+> [!TIP]
+> If you are updating an older car running firmware versions `1.0.0` to `1.4.0` where the built-in web page check fails, use the `tools/ota_upload.py` script from your laptop to push the update over Wi-Fi.
+
+## Receiver and Control Troubleshooting
+
+If your inputs aren't registering correctly or your vehicle behaves unexpectedly, use these troubleshooting steps to verify your hardware and settings.
+
+<Steps>
+<Step title="Check receiver wiring and signal">
+Verify your receiver type and check the physical wiring (the serial RX pin or GPIO pins 5, 6, and 7). Ensure your transmitter is properly bound. Look at the status line directly beneath the receiver type on your RC screen to confirm if data is reaching the RX pin.
+</Step>
+<Step title="Adjust deadbands and channels">
+If brakes, reverse, or hazards trigger while your sticks are centred, raise your throttle deadband and re-learn your channel ranges in the settings menu.
+</Step>
+<Step title="Reverse inverted inputs">
+If your turn signals are on the wrong side, or if steering, throttle, or a switch acts in reverse, navigate to **RC > Reverse channels** and toggle the setting for that specific channel.
+</Step>
+</Steps>
+
+> [!WARNING]
+> If your PWM throttle is off-centre at power-up, make sure you leave your transmitter sticks completely centred for the first half-second immediately after powering on the car.
+
+## LED and Lighting Fixes
+
+Lighting issues are typically caused by mismatched LED counts or incorrect color order configurations.
+
+- **Colours look wrong on the strip:** Go to **Setup > LED outputs > Test the colour order** to cycle through red, green, and blue to verify your layout.
+- **Lamps beyond a certain point flicker or copy other lights:** This usually means your lamp list is shorter than your physical LED strip. Add spare *Other* lamps in your configuration up to your true LED count.
+- **Changes didn't take effect:** Always remember to reboot your car using the banner at the top of the settings page after changing lamp counts or pin assignments.
+
+## Advanced Diagnostics & Switches
+
+If you need to dive deeper into debugging, you can use compile-time definitions or serial logs to diagnose underlying issues.
+
+The serial log runs at **115200 baud** over the board's USB port. You can enable various debug and test switches depending on what you are trying to diagnose:
+
+| Define Switch | Effect |
+|---|---|
+| `CONFIG_FROM_SOURCE` | Rebuilds `config.json` from `main.cpp` on every boot. Page changes only persist until power-off. |
+| `LED_SET_COLOR_ORDER` | Cycles red, green, and blue to check colour order (disables receiver code). |
+| `LED_SET_COLORS` | Cycles light modes to tune colours (disables receiver code). |
+| `RC_INPUT_TEST` | Prints raw receiver readings directly to the serial log (lights do not run). |
+| `DEBUG_PRINT` | Enables extra serial logging for states, channels, and fades. |
+
+<Accordion>
+<AccordionTab title="Why are my RC readings stuck low with no 'No receiver signal' warning?">
+On firmware versions prior to `v1.0.1`, a settings save could occasionally cause the board to lock onto the wrong byte of the SBUS stream. Power-cycle (reboot) your car, and update to the latest firmware. On `v1.0.1` and newer, double-check the status line under your receiver type on the RC screen alongside your receiver's failsafe settings.
+</AccordionTab>
+<AccordionTab title="Where can I find additional developer tools?">
+The project repository includes helpful command-line utilities in the `tools/` directory, such as `web_check.py` for latency testing and `ota_upload.py` for laptop-to-car firmware transfers.
+</AccordionTab>
+</Accordion>

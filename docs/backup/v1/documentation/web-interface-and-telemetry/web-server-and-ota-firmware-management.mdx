@@ -1,0 +1,62 @@
+Managing network firmware updates, captive portals, and static assets helps keep your device running smoothly and makes connecting to its web interface effortless. 
+
+This guide covers how the built-in web server handles over-the-air (OTA) updates, captures device connection requests, and serves the user interface.
+
+## Captive Portal and Network Navigation
+
+When your device creates its own Wi-Fi access point, it includes a built-in captive portal. This ensures that any phone or laptop attempting to check for an internet connection is automatically redirected to the device's welcome page.
+
+```mermaid
+sequenceDiagram
+    participant Device as Phone / Laptop
+    participant Server as Web Server
+    Device->>Server: HTTP Request (Any URL or Name)
+    alt Host is a Domain Name (Not IP)
+        Server->>Device: Redirect to http://192.168.4.1/
+    else Host is Direct IP
+        Server->>Device: Serve Requested Page / API
+    end
+>>
+```
+
+Operating systems handle network verification differently, and the web server is configured to respond accordingly:
+
+| Operating System | Detection Behavior | Web Server Response |
+|------------------|-------------------|---------------------|
+| **Android** | Requests `/generate_204` | Redirects to welcome page (`/`) |
+| **Apple iOS / macOS** | Requests `/hotspot-detect.html` | Redirects to welcome page (`/`) |
+| **Windows** | Checks `logout.net` and requests `wpad.dat` | Redirects to logout or returns `404` to stop polling |
+
+> [!NOTE]
+> If you bookmark `/welcome` or type an incorrect web address while connected to the device's network, the server automatically guides you back to the main interface.
+
+## Over-The-Air (OTA) Firmware Updates
+
+You can update your device's firmware directly through the web interface using the `/api/update` endpoint. The server handles uploads safely, ensuring that incomplete or interrupted uploads do not corrupt your current software.
+
+### How Firmware Updates Work
+
+<Steps>
+<Step title="Check Update Status">
+Query the current update status using a `GET` request to `/api/update` to verify system readiness.
+</Step>
+<Step title="Upload Firmware Package">
+Send the new firmware binary via a `POST` request to `/api/update`. The server receives the file in chunks to manage memory efficiently.
+</Step>
+<Step title="Automatic Verification and Restart">
+Once the upload finishes successfully, the device saves the new version and automatically reboots into the updated firmware.
+</Step>
+</Steps>
+
+> [!WARNING]
+> Do not close your browser or disconnect from the Wi-Fi network while a firmware update is in progress. If an upload is interrupted, the device automatically preserves your running firmware.
+
+If a new update causes unexpected behavior, you can trigger a rollback via `/api/rollback` to revert to the previously installed firmware version.
+
+## Static Asset and Web Interface Delivery
+
+The web server efficiently serves gzipped HTML pages, manifests, and icons to provide a responsive user interface directly from memory.
+
+- **Main Interface (`/settings`)**: Delivered compressed (`gzip`) for fast loading times.
+- **Icons and Favicons**: Cached by your browser for up to 24 hours (`max-age=86400`) since these visual assets rarely change.
+- **App Manifest**: Served with appropriate headers to support progressive web app features on mobile and desktop devices.

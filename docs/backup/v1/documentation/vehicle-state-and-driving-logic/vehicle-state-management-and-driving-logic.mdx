@@ -1,0 +1,65 @@
+Vehicle state management handles how your car interprets signals from your remote control, manages throttle and steering thresholds, and automates auxiliary features like lights and hazards. 
+
+## Understanding the State Machine
+
+The vehicle continuously monitors incoming signals from your RC receiver (whether using serial communication or traditional PWM) to update its operational state. If the receiver signal is lost for more than 500 milliseconds, the car safely assumes a stopped and straight position while preserving the last known positions for auxiliary switches.
+
+```flowchart TD
+    A[RC Receiver Input] --> B{Signal Healthy?}
+    B -->|Yes| C[Update Steering and Throttle]
+    B -->|No| D[Default to Stopped and Straight]
+    C --> E[Update Auxiliary Functions]
+    E --> F[Automate Lights and Hazards]
+```
+
+## Throttle and Braking Logic
+
+Throttle inputs transition through distinct states based on percentage thresholds. To prevent jittery state-switching near boundary lines, the system uses hysteresis—meaning a higher threshold is required to trigger an action than to maintain it.
+
+| Throttle State | Activation Threshold | Release / Hysteresis | Description |
+|----------------|----------------------|----------------------|-------------|
+| **Driving** | $\ge 5\%$ | $< 3\%$ | Normal forward movement. |
+| **Turbo** | Configurable trigger | 2% under trigger | High-speed boost mode. |
+| **Braking** | $\le -5\%$ | $> -3\%$ | Initial reverse input acting as a brake. |
+| **Reversing** | Sequential trigger | $> -3\%$ | Active reverse movement after brake engagement. |
+| **Idling** | Between $-3\%$ and $3\%$ | N/A | Vehicle is stopped or coasting. |
+
+> [!TIP]
+> The braking and reverse sequence requires you to tap the throttle backward twice: the first threshold triggers braking, and a subsequent backward input activates reversing.
+
+## Steering and Turn Signals
+
+When turn signals are enabled in your configuration, steering angles automatically trigger indicator lights. 
+
+- **Turning Left / Right:** Triggered when the steering angle pushes past $30^\circ$.
+- **Maintaining Turn:** The turn remains active until the wheel returns under $25^\circ$, preventing the indicator from flickering on and off if you hold the steering near the threshold.
+
+## Auxiliary Functions and Lighting
+
+Auxiliary channels mapped in your configuration control custom accessories like high beams, underglow, and spectator modes. When no dedicated auxiliary switch is fitted, the system manages lighting automatically:
+
+<Steps>
+<Step title="Throttle Activity">
+Main lights turn on automatically when you apply throttle input.
+</Step>
+<Step title="Idle Timer">
+If the throttle remains idle, a countdown timer starts based on your configured idle duration.
+</Step>
+<Step title="Automatic Shutoff">
+Once the idle duration elapses without input, the main lights and hazards adjust automatically to save power.
+</Step>
+</Steps>
+
+## Frequently Asked Questions
+
+<Accordion>
+<AccordionTab title="Why does the console say 'Receiver signal lost'?">
+The vehicle logs this message if it stops receiving valid throttle pulses or serial frames for more than 500 milliseconds. Common causes include a powered-down transmitter, out-of-range issues, or loose receiver wiring.
+</AccordionTab>
+<AccordionTab title="Can I test my LED lights without an RC receiver?">
+Yes! You can toggle the web preview lights option in your settings page to test LEDs directly without needing an active transmitter connection.
+</AccordionTab>
+<AccordionTab title="How do hazard lights behave when parked?">
+Hazard lights activate automatically when the vehicle remains idle for the configured hazard idle duration, provided the main lights are on and hazards are enabled in your settings.
+</AccordionTab>
+</Accordion>

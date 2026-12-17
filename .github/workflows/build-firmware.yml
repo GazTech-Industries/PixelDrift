@@ -1,0 +1,359 @@
+# Builds the firmware for every PlatformIO board on GitHub, so nobody needs a laptop to check a build.
+#
+# Runs on pull requests (any base branch) and pushes to main and dev-* branches, unless all they
+# change is firmware/ or Markdown docs, and by hand from the Actions tab ("Run workflow"). Each board
+# builds in its own job, side by side. The PlatformIO project is the repo root.
+#
+# Caches (GitHub Actions cache, kept per repo; one unused for 7 days is dropped and simply rebuilt):
+#   pio-Linux-<toolchain>-...   ~/.platformio: platform, toolchains, ESP-IDF, libraries
+#   pio-framework-<board>-...   the Arduino framework as rebuilt for that board's custom_sdkconfig,
+#                               keyed on the settings that go into it (framework_cache_key.py)
+# The run's Summary says, per board, whether the framework was reused or rebuilt.
+#
+# firmware/ folder: after a push to main (e.g. a merged PR), the "publish" job commits each board's
+# new .bin files into firmware/<board>/ on main.
+#
+# Downloads: open the run in the Actions tab and scroll to "Artifacts". Each board has a zip with
+#   firmware.bin          the app only: flash at 0x10000, or upload it on the car's update page (OTA)
+#   firmware-factory.bin  everything in one file: flash at 0x0 (e.g. esptool or a web flasher)
+#   bootloader.bin, partitions.bin, boot_app0.bin  the separate parts, if you'd rather flash those
+#   firmware-info.json    which board and version the files are (used by the publish job)
+#
+# Receiver libraries (SBUS, Sanwa SSL, RC PWM): platformio.ini pulls them from the public
+# GazTech-Industries repos by git URL in lib_deps, so the build needs no extra checkout or secret.
+
+name: Build firmware
+
+on:
+  # Pushes build only on main and the dev-* branches PRs merge into; any other branch builds
+  # through its pull request (or "Run workflow"), so a branch with an open PR isn't built twice.
+  # Building dev-* after each merge also leaves its caches there, and a PR can use its base
+  # branch's caches, so a new PR's first build starts warm. The bot's firmware/ commits and
+  # docs-only changes don't start a build.
+  push:
+    branches:
+      - main
+      - "dev-*"
+    paths-ignore:
+      - "firmware/**"
+      - "**.md"
+      - "LICENSE"
+  pull_request:
+    paths-ignore:
+      - "firmware/**"
+      - "**.md"
+      - "LICENSE"
+  workflow_dispatch:
+
+# A newer push to the same branch or PR cancels the build still running for the older one.
+concurrency:
+  group: build-firmware-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  # the PlatformIO project (platformio.ini, src/, ...) is the repo root
+  PROJECT_DIR: .
+
+jobs:
+  envs:
+    name: List boards
+    runs-on: ubuntu-latest
+    outputs:
+      envs: ${{ steps.list.outputs.envs }}
+    steps:
+      - uses: actions/checkout@v5
+      - id: list
+        name: Read [env:...] sections from platformio.ini
+        run: |
+          envs=$(python3 - <<'PY'
+          import configparser, json
+          cp = configparser.ConfigParser(interpolation=None, strict=False)
+          cp.read("${{ env.PROJECT_DIR }}/platformio.ini")
+          print(json.dumps([s[4:] for s in cp.sections() if s.startswith("env:")]))
+          PY
+          )
+          echo "Boards: $envs"
+          echo "envs=$envs" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: ${{ matrix.env }}
+    needs: envs
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        env: ${{ fromJson(needs.envs.outputs.envs) }}
+    steps:
+      - uses: actions/checkout@v5
+
+      # - name: Get the Sanwa SSL decoder library
+      #   uses: actions/checkout@v5
+      #   with:
+      #     repository: Cobalt6700/sanwa_ssl_decoder
+      #     # a public repo needs no secret: the run's own token can read it
+      #     token: ${{ secrets.SANWA_REPO_TOKEN || github.token }}
+      #     path: sanwa_ssl_decoder
+
+      # - name: Explain a failed Sanwa checkout
+      #   if: failure()
+      #   run: echo "::error title=Can't read sanwa_ssl_decoder::Make Cobalt6700/sanwa_ssl_decoder public, or add a repository secret SANWA_REPO_TOKEN with read access to it (see the top of .github/workflows/build-firmware.yml)."
+
+      # - name: Point platformio.ini at it
+      #   run: |
+      #     python3 - "$PROJECT_DIR/platformio.ini" "$GITHUB_WORKSPACE/sanwa_ssl_decoder/Gaz_Tech_Industries_SSL" <<'PY'
+      #     import re, sys
+      #     path, lib = sys.argv[1], sys.argv[2]
+      #     text = open(path, encoding="utf-8").read()
+      #     # the laptop path, e.g.  C:\Users\...\Gaz_Tech_Industries_SSL  (not a ; comment line)
+      #     new, n = re.subn(r"(?m)^([ \t]+)[A-Za-z]:\\[^\n;]*Gaz_Tech_Industries_SSL[ \t]*$", lambda m: m.group(1) + lib, text)
+      #     print(f"Replaced {n} Sanwa path line(s) with {lib}")
+      #     open(path, "w", encoding="utf-8").write(new)
+      #     PY
+      #     grep -n "Gaz_Tech_Industries_SSL" "$PROJECT_DIR/platformio.ini"
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: .github/workflows/build-firmware.yml
+
+      # Installed first: the framework cache key below reads platformio.ini through PlatformIO.
+      - name: Install PlatformIO
+        run: pip install --upgrade platformio esptool
+
+      # Boards that share a toolchain share a cache: Xtensa (S3, ESP32) or RISC-V (C3, C6, H2, P4).
+      - name: Pick the toolchain cache
+        id: toolchain
+        run: |
+          case "${{ matrix.env }}" in
+            *c3*|*c5*|*c6*|*h2*|*p4*) echo "family=riscv" >> "$GITHUB_OUTPUT" ;;
+            *) echo "family=xtensa" >> "$GITHUB_OUTPUT" ;;
+          esac
+
+      - name: Cache PlatformIO (platform, toolchains, libraries)
+        uses: actions/cache@v5
+        with:
+          # ~/.platformio/.cache only holds downloads and temp files, so it's left out. The Arduino
+          # framework has its own cache (next steps), because custom_sdkconfig rebuilds it per board.
+          path: |
+            ~/.platformio
+            !~/.platformio/.cache
+            !~/.platformio/packages/framework-arduinoespressif32
+            !~/.platformio/packages/framework-arduinoespressif32-libs
+          # one cache per toolchain family: the S3 (Xtensa) and C3 (RISC-V) toolchains differ, and a
+          # single shared cache meant a C3 job unpacked its toolchain on top of the S3 one and ran out
+          # of disk. The two S3 boards build at once and save the same thing; the first one wins.
+          key: pio-${{ runner.os }}-${{ steps.toolchain.outputs.family }}-${{ hashFiles('platformio.ini') }}
+          restore-keys: |
+            pio-${{ runner.os }}-${{ steps.toolchain.outputs.family }}-
+
+      # The Arduino framework, as rebuilt for this board's custom_sdkconfig (pioarduino's "hybrid
+      # compile", ~10 min). Without this, every run rebuilt it: the rebuilt libraries were in the
+      # cache above, but pioarduino only reuses them when the project folder has the
+      # sdkconfig.defaults it wrote alongside them, and a fresh checkout doesn't. So the libraries
+      # and that file are cached together, under a key made from every platformio.ini setting that
+      # goes into them (platform pin, board, custom_sdkconfig, custom_component_*, ...; see
+      # framework_cache_key.py). Change any of those and the key changes, so the framework is
+      # rebuilt once and cached again; it can't be reused for a different config. Bump the salt to
+      # throw all framework caches away.
+      - name: Work out the framework cache key
+        id: fw
+        env:
+          FRAMEWORK_CACHE_SALT: "1"
+        run: python3 .github/workflows/framework_cache_key.py "${{ matrix.env }}" "$FRAMEWORK_CACHE_SALT"
+
+      # Start clean: an older PlatformIO cache (from before the framework had its own) can hold a
+      # rebuilt framework for some other config. A framework restored below then never mixes with it.
+      - name: Clear any framework from the PlatformIO cache
+        run: rm -rf ~/.platformio/packages/framework-arduinoespressif32 ~/.platformio/packages/framework-arduinoespressif32-libs sdkconfig.defaults
+
+      - name: Restore the framework built for this config
+        id: fw-cache
+        if: steps.fw.outputs.enabled == 'true'
+        uses: actions/cache/restore@v5
+        with:
+          path: ${{ steps.fw.outputs.paths }}
+          key: ${{ steps.fw.outputs.key }}
+
+      # Belt and braces: a restored framework must come with pioarduino's sdkconfig.defaults
+      # record, or it's dropped and rebuilt.
+      - name: Check the restored framework
+        id: fw-check
+        run: |
+          libs=~/.platformio/packages/framework-arduinoespressif32-libs
+          if [ "${{ steps.fw-cache.outputs.cache-hit }}" != "true" ]; then
+            echo "Framework: not in the cache (key ${{ steps.fw.outputs.key }}); PlatformIO installs it and, with custom_sdkconfig, rebuilds it (~10 min)."
+            echo "reuse=false" >> "$GITHUB_OUTPUT"
+          elif [ ! -d "$libs" ] || { [ "${{ steps.fw.outputs.rebuilt }}" = "true" ] && ! head -n1 sdkconfig.defaults 2>/dev/null | grep -q '^# TASMOTA__'; }; then
+            echo "::warning title=Framework cache incomplete::Dropping it; the framework is rebuilt this run."
+            rm -rf ~/.platformio/packages/framework-arduinoespressif32 "$libs" sdkconfig.defaults
+            echo "reuse=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "Framework: reused from the cache (key ${{ steps.fw.outputs.key }}), $(head -n1 sdkconfig.defaults 2>/dev/null)"
+            echo "reuse=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      # Rebuilding ESP-IDF needs disk space, and so does a RISC-V (C3/C6) toolchain, so clear out
+      # preinstalled SDKs this build never uses (.NET, Android, Haskell, CodeQL). It takes ~2 min,
+      # so it's skipped when the framework comes from the cache and the toolchain is Xtensa.
+      - name: Free disk space
+        if: steps.fw-check.outputs.reuse != 'true' || steps.toolchain.outputs.family != 'xtensa'
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL || true
+          df -h /
+
+      # tools/embed_ui.py and tools/build_date.py run as pre-build scripts (extra_scripts), so the
+      # generated include/ui_*.h and include/build_date.h headers are made here too.
+      - name: Build ${{ matrix.env }}
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: |
+          set -o pipefail
+          pio run -e "${{ matrix.env }}" 2>&1 | tee "$RUNNER_TEMP/build.log"
+
+      # Says in the run's summary whether the framework was rebuilt, with a fingerprint of the
+      # libraries the firmware linked against (same config => same fingerprint, cached or not).
+      - name: Framework report
+        if: always()
+        run: |
+          libs=~/.platformio/packages/framework-arduinoespressif32-libs
+          if grep -q "Compile Arduino IDF libs" "$RUNNER_TEMP/build.log" 2>/dev/null; then how="rebuilt this run"; else how="reused, not rebuilt"; fi
+          fp=$(cd "$libs" 2>/dev/null && find . -type f \( -name '*.a' -o -name 'sdkconfig*' -o -name '*.ld' \) -print0 | sort -z | xargs -0 sha256sum | sha256sum | cut -c1-16)
+          echo "Framework libraries: $how; fingerprint $fp; key ${{ steps.fw.outputs.key }}"
+          echo "**${{ matrix.env }}**: framework libraries $how (fingerprint \`$fp\`, cache key \`${{ steps.fw.outputs.key }}\`)" >> "$GITHUB_STEP_SUMMARY"
+
+      # Save the framework right after a good build that had to make it, so the next run reuses it.
+      # Only when there's something consistent to save: the libraries, plus pioarduino's record if
+      # it rebuilt them.
+      - name: Save the framework for next time
+        if: >-
+          success() && steps.fw.outputs.enabled == 'true' && steps.fw-check.outputs.reuse != 'true'
+        id: fw-ready
+        run: |
+          libs=~/.platformio/packages/framework-arduinoespressif32-libs
+          if [ "${{ steps.fw.outputs.rebuilt }}" = "true" ] && ! head -n1 sdkconfig.defaults 2>/dev/null | grep -q '^# TASMOTA__'; then
+            echo "::warning title=Framework not cached::No sdkconfig.defaults record after the build, so the framework isn't cached."
+            echo "save=false" >> "$GITHUB_OUTPUT"
+          elif [ -d "$libs" ]; then
+            echo "save=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "save=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Upload the framework to the cache
+        if: success() && steps.fw-ready.outputs.save == 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: ${{ steps.fw.outputs.paths }}
+          key: ${{ steps.fw.outputs.key }}
+
+      - name: Disk space left
+        if: always()
+        run: df -h / && du -sh ~/.platformio 2>/dev/null || true
+
+      - name: Gather the firmware files
+        id: files
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: |
+          set -e
+          build=".pio/build/${{ matrix.env }}"
+          out="$RUNNER_TEMP/firmware"
+          mkdir -p "$out"
+          cp "$build/firmware.bin" "$build/bootloader.bin" "$build/partitions.bin" "$out/"
+          # firmware version from src/main.cpp, for the download's name
+          ver=$(awk '/#define VERSION_MAJOR/{a=$3} /#define VERSION_MINOR/{b=$3} /#define VERSION_FIX/{c=$3} END{print a"."b"."c}' src/main.cpp)
+          echo "version=$ver" >> "$GITHUB_OUTPUT"
+          echo "Firmware $ver for ${{ matrix.env }}"
+          # board and version inside the download too: with only one board, the publish job's
+          # download-artifact unpacks it straight into its folder and the artifact's name is lost
+          printf '{"board": "%s", "version": "%s"}\n' "${{ matrix.env }}" "$ver" > "$out/firmware-info.json"
+
+          # one file to flash at 0x0: bootloader + partition table + boot_app0 (OTA select) + app
+          boot_app0=$(find ~/.platformio/packages -path '*tools/partitions/boot_app0.bin' | head -n1)
+          read -r board mcu < <(python3 - "${{ matrix.env }}" <<'PY2'
+          import configparser, glob, json, os, sys
+          cp = configparser.ConfigParser(interpolation=None, strict=False)
+          cp.read("platformio.ini")
+          board = cp.get("env:" + sys.argv[1], "board")
+          for p in ["boards/%s.json" % board] + glob.glob(os.path.expanduser("~/.platformio/platforms/*/boards/%s.json" % board)):
+              if os.path.exists(p):
+                  print(board, json.load(open(p))["build"]["mcu"])
+                  break
+          else:
+              print(board, "esp32s3")
+          PY2
+          )
+          echo "Board $board, chip $mcu, boot_app0: $boot_app0"
+          case "$mcu" in esp32) boot_at=0x1000 ;; *) boot_at=0x0 ;; esac
+          if [ -n "$boot_app0" ]; then
+            cp "$boot_app0" "$out/"
+            python3 -m esptool --chip "$mcu" merge-bin -o "$out/firmware-factory.bin" \
+                $boot_at "$out/bootloader.bin" 0x8000 "$out/partitions.bin" \
+                0xe000 "$out/boot_app0.bin" 0x10000 "$out/firmware.bin" \
+              || echo "::warning::Couldn't make firmware-factory.bin; the separate files are still in the download."
+          else
+            echo "::warning::boot_app0.bin not found, so no firmware-factory.bin; the separate files are still in the download."
+          fi
+          ls -l "$out"
+
+      # The settings page checks a file before sending it over Wi-Fi; make sure it accepts this build
+      - name: Check the Setup page accepts this firmware
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: node .github/workflows/check_page_tag.js ui/index.html ".pio/build/${{ matrix.env }}/firmware.bin" "${{ steps.files.outputs.version }}"
+
+      - name: Upload the firmware
+        uses: actions/upload-artifact@v5
+        with:
+          name: firmware-${{ matrix.env }}-v${{ steps.files.outputs.version }}-${{ github.event.pull_request.head.sha || github.sha }}
+          path: ${{ runner.temp }}/firmware/
+          if-no-files-found: error
+          retention-days: 30
+
+  # After a push to the shared branch (e.g. a merged PR), copy the new firmware into firmware/ in
+  # the repo, so the latest build for each board is always there to download. Only when every board
+  # built. This commit only touches firmware/, which is in "paths-ignore" above, so it doesn't start
+  # another build (and pushes made with the run's token never start workflows anyway).
+  publish:
+    name: Copy firmware into firmware/
+    needs: build
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: publish-firmware-${{ github.ref }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/download-artifact@v5
+        with:
+          pattern: firmware-*
+          path: ${{ runner.temp }}/artifacts
+
+      - name: Put each board's firmware in firmware/<board>/
+        run: python3 .github/workflows/publish_firmware.py "$RUNNER_TEMP/artifacts" firmware "${{ github.sha }}" "${{ github.ref_name }}"
+
+      - name: Commit and push
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A firmware
+          if git diff --cached --quiet; then
+            echo "firmware/ is already up to date"
+            exit 0
+          fi
+          ver=$(cat firmware/VERSION)
+          git commit -m "Firmware v$ver built from ${GITHUB_SHA::7} [skip ci]"
+          # someone may have pushed meanwhile: rebase onto it and try again
+          for i in 1 2 3 4; do
+            if git push origin "HEAD:${GITHUB_REF_NAME}"; then exit 0; fi
+            sleep $((i * 5))
+            git pull --rebase origin "${GITHUB_REF_NAME}"
+          done
+          echo "::error::Couldn't push firmware/ after 4 tries"
+          exit 1

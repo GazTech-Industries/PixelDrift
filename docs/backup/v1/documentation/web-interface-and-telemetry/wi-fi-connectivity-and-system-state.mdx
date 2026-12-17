@@ -1,0 +1,55 @@
+Managing your device's Wi-Fi connection, keeping track of its operating state, and performing system-level maintenance are essential for smooth day-to-day use. This guide covers how your device handles access points, connection windows, and system restarts.
+
+## Understanding Wi-Fi States and Access Points
+
+When your device creates a Wi-Fi access point, it broadcasts a network name (SSID) starting with `PixelDrift-` followed by a unique device identifier. Depending on your configuration, this network can be open or protected by a password.
+
+### Connection Behavior
+
+The system monitors connection activity in the background to balance accessibility with power management:
+
+- **Config Mode**: When a phone or computer joins the Wi-Fi access point, the device enters config mode, keeping the network active so you can make adjustments.
+- **Window Timeout**: If no one joins the network within the designated setup window, the Wi-Fi radio automatically turns off to save power.
+
+> [!TIP]
+> If you restart your device to apply new driving settings, the Wi-Fi will remain turned off until you perform a full power cycle.
+
+## Managing System Actions
+
+When configuring your device or performing maintenance, you can trigger several system-level actions through the web interface. 
+
+| Action | What it does |
+| :--- | :--- |
+| **Reboot** | Safely restarts the system software. |
+| **Rollback** | Reverts to the previously installed firmware version if an update causes issues. |
+| **Factory Reset** | Restores all settings to their original factory defaults and restarts the device. |
+
+<Steps>
+<Step title="Access the Web Interface">
+Connect to your device's Wi-Fi network (`PixelDrift-XXXX`) using your phone or computer.
+</Step>
+<Step title="Navigate to Settings">
+Open your browser and go to the device dashboard to view system status and configuration options.
+</Step>
+<Step title="Perform an Action">
+Select your desired maintenance action, such as a reboot or firmware rollback, and confirm your choice.
+</Step>
+</Steps>
+
+> [!WARNING]
+> Performing a factory reset will erase all custom configurations you have saved. Make sure you note down any preferred settings before proceeding.
+
+## Frequently Asked Questions
+
+<Accordion>
+<AccordionTab title="Why did my Wi-Fi turn off automatically?">
+If no devices join the access point during the startup window, the Wi-Fi radio turns off automatically to conserve resources. You can trigger a power cycle to restart the Wi-Fi window.
+</AccordionTab>
+<AccordionTab title="What should I do if a firmware update fails?">
+You can use the rollback action via the web interface to safely revert your device to the previous working version of the firmware.
+</AccordionTab>
+</Accordion>
+
+<Card title="Web Interface Overview" icon="pi pi-desktop">
+Learn more about monitoring your system and customizing preferences through the browser dashboard.
+</Card>

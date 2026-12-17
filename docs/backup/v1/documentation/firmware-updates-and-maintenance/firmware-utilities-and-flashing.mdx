@@ -1,0 +1,62 @@
+Welcome to the firmware utilities and flashing guide. Here, you'll learn how to flash firmware binaries to your supported boards, manage build dates, and use utility scripts effectively.
+
+## Understanding Firmware Binaries
+
+When working with your device, you will typically encounter two types of binary files: application updates and full factory images. Choosing the right file depends on whether you are performing a standard over-the-air (OTA) update or a complete fresh flash.
+
+| Board | Application Binary | Full Factory Image |
+|-------|--------------------|--------------------|
+| `esp32s3_supermini` | `pixeldrift-esp32s3_supermini-v1.11.0.bin` | `pixeldrift-esp32s3_supermini-v1.11.0-factory.bin` |
+
+> [!NOTE]
+> The latest build of `main` is **v1.11.0** (built from commit `4e3d959`). GitHub Actions automatically updates these binaries after every push, so you should always grab the latest stable release from the repository.
+
+## Flashing Your Board
+
+To flash a full firmware image onto your device, you can use the `esptool` utility. The full image begins at address `0x0` and covers the application space, clearing out saved preferences (the NVS area) while keeping your configuration files and profiles safe in the LittleFS area.
+
+<Steps>
+<Step title="Connect your board">
+Connect your device to your computer via a USB cable and note the assigned serial port.
+</Step>
+<Step title="Download the factory image">
+Grab the full factory image for your specific board (e.g., `pixeldrift-esp32s3_supermini-v1.11.0-factory.bin`).
+</Step>
+<Step title="Run the flash command">
+Open your terminal and use `esptool` to write the full image to address `0x0`:
+```bash
+esptool --chip esp32s3 write-flash 0x0 pixeldrift-esp32s3_supermini-v1.11.0-factory.bin
+```
+</Step>
+</Steps>
+
+> [!WARNING]
+> Flashing a full factory image will clear your saved device preferences. Make sure you have backed up any critical settings before proceeding.
+
+## Managing Build Dates
+
+The firmware tracks when it was compiled to display helpful version details (such as "Build Ver x.x.x DD.MM.YYYY") on device web pages and via the `/api/status` endpoint (`buildDate`).
+
+Behind the scenes, the helper script `tools/build_date.py` automatically generates `include/build_date.h` right before every build. It only updates the file when the date actually changes, which prevents unnecessary recompilation of your entire project.
+
+```cpp
+// Example handling of the build date header
+#if __has_include("build_date.h")
+    #include "build_date.h"
+#else
+    #define BUILD_DATE_TEXT __DATE__  // Fallback if built without the PlatformIO script
+#endif
+
+extern const char BUILD_DATE[] = BUILD_DATE_TEXT;
+```
+
+## Frequently Asked Questions
+
+<Accordion>
+<AccordionTab title="Where are older builds stored?">
+Older firmware builds are preserved in the repository's git history. You can browse past commits in the `firmware/` folder if you need to roll back to a previous version.
+</AccordionTab>
+<AccordionTab title="What happens to my custom configuration files during a flash?">
+Your custom configurations stored in the LittleFS area (such as `config.json` and user profiles) are preserved past the application space and will remain intact when flashing a full factory image.
+</AccordionTab>
+</Accordion>

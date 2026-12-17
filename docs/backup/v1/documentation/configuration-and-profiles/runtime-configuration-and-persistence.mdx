@@ -1,0 +1,81 @@
+Your PixelDrift lights controller relies on a robust runtime configuration system to store your custom settings, lamp layouts, and hardware preferences. This guide covers how your settings are structured, how the system stores and validates them, and how you can manage saved profiles.
+
+## How Configuration Works
+
+Everything you adjust through the web interface lives inside a central configuration structure. When your controller boots up, it loads these settings from a dedicated storage partition using the LittleFS file system.
+
+> [!NOTE]
+> If your configuration file is ever missing or corrupted, the controller automatically falls back to safe build defaults and creates a fresh configuration file so you never get locked out.
+
+The configuration file `/config.json` stores your preferences across several key areas:
+- **Colours and Timings**: Custom colour slots, brightness levels, and timing parameters.
+- **Lamps and Layouts**: Individual lamp configurations, RGBW/RGB splits, and LED pin assignments.
+- **Hardware & Features**: Turn signals, fog lamps, underglow lengths, spectator light bars, and RC channel calibrations.
+- **Power Management**: Power supply budgets and mA limits per LED output.
+
+---
+
+## Managing Configuration Files
+
+The controller manages your settings automatically behind the scenes, but you can trigger specific actions through the maintenance interface or API.
+
+<Steps>
+<Step title="Starting up">
+When the controller boots, it mounts LittleFS and loads `/config.json`. Missing files are automatically generated from build defaults.
+</Step>
+<Step title="Saving changes">
+Whenever you update your settings in the web dashboard, the controller validates the new values and writes them safely to storage.
+</Step>
+<Step title="Resetting to defaults">
+If you ever need a fresh start, you can perform a factory reset to wipe the configuration and restore factory defaults.
+</Step>
+</Steps>
+
+### Configuration Functions
+
+Here is a quick look at the core functions that handle configuration states:
+
+| Function | Action | Description |
+| :--- | :--- | :--- |
+| `configBegin()` | Mount & Load | Mounts the file system and loads `/config.json`. |
+| `configLoad()` | Re-read | Reloads configuration settings over the build defaults. |
+| `configSave()` | Save | Writes your current configuration changes to storage. |
+| `configFactoryReset()` | Reset | Deletes the configuration file and restores factory defaults. |
+
+> [!TIP]
+> Some changes—such as updating your Wi-Fi credentials, receiver type, or core LED pin assignments—require a system reboot to take effect. The system will let you know when a restart is necessary!
+
+---
+
+## Working with Profiles
+
+Profiles allow you to save distinct sets of configuration settings so you can easily switch your controller setup between different car bodies or layouts.
+
+### Profile Storage Rules
+
+Profiles are saved as individual files (`/profile1.json` through `/profile8.json`) on your device. 
+
+- **What gets saved:** Profiles store your lamps, colours, features, timings, and RC channel mappings.
+- **What stays with the board:** Global hardware settings—such as your Wi-Fi name, power limits, page configurations, and LED driver choices—remain tied to the controller itself rather than the individual profile.
+- **Case-insensitive matching:** Profile names are matched without regard to upper or lower case.
+
+<Accordion>
+<AccordionTab title="How do I load a saved profile?">
+You can load an existing profile by name through the profile utility functions. This replaces your current settings with the profile's configuration while preserving your board's core Wi-Fi and power settings.
+</AccordionTab>
+<AccordionTab title="What happens to profiles during a factory reset?">
+Factory resets clear your primary runtime configuration and restore build defaults, but your saved profile files are preserved on the storage partition.
+</AccordionTab>
+</Accordion>
+
+---
+
+## Explore Related Topics
+
+<Card title="Hardware Wiring" icon="pi pi-server" href="/docs/hardware">
+Learn more about connecting LED strips, power supplies, and RC receivers.
+</Card>
+
+<Card title="API Reference" icon="pi pi-code" href="/docs/api">
+Explore endpoints for interacting with your controller programmatically.
+</Card>

@@ -1,0 +1,99 @@
+The web server and network routing system manages communication between your devices and the car, providing an easy-to-use configuration interface, live telemetry streaming, and automated captive portal handling. 
+
+## Understanding the Web Interface
+
+When you connect to the car's Wi-Fi access point, the onboard web server hosts a responsive control interface built directly into the firmware. You can access settings, preview lighting effects, manage profiles, and perform firmware updates right from your browser.
+
+<Card title="Quick Access" icon="pi pi-desktop" href="/">
+Connect to the car's Wi-Fi network and navigate to `http://192.168.4.1` to open the welcome dashboard.
+</Card>
+
+## Access Point Tuning and Hardware Compatibility
+
+The firmware automatically adjusts Wi-Fi transmit power based on the detected hardware board to balance signal reliability and power draw.
+
+| Board Type | Transmit Power | Notes |
+|------------|----------------|-------|
+| **Standard ESP32-S3 / C3 SuperMini** | `8.5 dBm` | Limited by small 3.3V regulators and onboard chip antennas to prevent brownouts. |
+| **Seeed Studio XIAO ESP32S3** | `15 dBm` | Features a robust external antenna and dedicated regulator for superior range. |
+
+> [!TIP]
+> If your phone or tablet has trouble maintaining a connection to a SuperMini board, stay within a few meters of the car to avoid packet loss.
+
+## Captive Portal and DNS Redirection
+
+To ensure a seamless connection experience, the onboard DNS server intercepts all incoming domain requests and points them directly to the car's local IP address (`192.168.4.1`). 
+
+When your phone joins the network, it recognizes the captive portal behavior and opens the welcome screen automatically. This also prevents your device from attempting to route requests over cellular data while connected to the car.
+
+## REST API Endpoints
+
+The web server exposes a rich set of JSON-powered REST endpoints for automation, telemetry, and configuration management.
+
+| Endpoint | Method | Description |
+|----------|--------|-------------|
+| `/api/config` | `GET` | Retrieves current settings (passwords are masked as `********`). |
+| `/api/config` | `POST` | Updates configuration keys. Unspecified keys retain their current values. |
+| `/api/status` | `GET` | Returns firmware version, Wi-Fi status, live power metrics, and LED driver telemetry. |
+| `/api/live` | `GET` | Streams live telemetry data via Server-Sent Events (SSE) about ten times per second. |
+| `/api/profiles` | `GET` / `POST` | Lists, saves, loads, or deletes saved vehicle profiles. |
+| `/api/reboot` | `POST` | Saves pending changes and restarts the board. |
+| `/api/reset` | `POST` | Performs a factory reset, rebuilding default settings while keeping saved profiles. |
+| `/api/update` | `POST` | Uploads and flashes a new firmware binary to the alternate OTA slot. |
+
+### Example: Inspecting System Status
+
+You can query the `/api/status` endpoint to check live power consumption and battery statistics:
+
+```bash
+curl http://192.168.4.1/api/status
+```
+
+Response structure:
+```json
+{
+  "boot": 12,
+  "power": {
+    "ma": 1400,
+    "wantMa": 2600,
+    "limitMa": 2000,
+    "carPct": 100,
+    "extraPct": 45
+  },
+  "parts": {
+    "board": 150,
+    "carRgb": 40,
+    "underglow": 310,
+    "carRgbw": 95,
+    "spectator": 12
+  }
+}
+```
+
+> [!WARNING]
+> Sending a masked password (`********`) back to `/api/config` during an update leaves the existing stored password untouched.
+
+## Firmware Updates (OTA)
+
+You can update your vehicle firmware directly through the web interface without needing physical serial cables.
+
+<Steps>
+<Step title="Access the Update Screen">
+Navigate to the system settings page in your browser while connected to the car's Wi-Fi network.
+</Step>
+<Step title="Select Firmware File">
+Choose your compiled `firmware.bin` binary file for upload.
+</Step>
+<Step title="Upload and Flash">
+Submit the update via a `POST` request to `/api/update`. The board will verify the binary, write it to the alternate flash slot, and automatically reboot.
+</Step>
+</Steps>
+
+<Accordion>
+<AccordionTab title="What happens if a firmware update fails?">
+The firmware includes an automatic rollback feature (`autoRollback`). If the newly uploaded image fails verification or crashes on boot, the board safely reverts to the previous working firmware slot.
+</AccordionTab>
+<AccordionTab title="How do I trigger a factory reset?">
+Send a `POST` request to `/api/reset`. This restores default parameters in `config.json` while safely preserving your saved custom profiles.
+</AccordionTab>
+</Accordion>

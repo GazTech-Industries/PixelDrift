@@ -1,0 +1,74 @@
+Configure lamp layouts, underglow effects, spectator lights, and web UI preview helpers to customize your vehicle's appearance and real-time lighting feedback.
+
+## Overview of Lighting Features
+
+The lighting controller supports a wide range of customizable LED setups, from standard headlights and brake lights to dynamic underglow animations and spectator throttle indicators. 
+
+<Card title="Vehicle Lighting" icon="pi pi-desktop" href="/docs/vehicle-lighting">
+Explore how lamp types, color slots, and driving states interact to bring your car's lighting to life.
+</Card>
+
+## Lamp Layouts and Types
+
+Every LED on your strip is defined in order. The firmware operates on lamp **types** rather than individual names, allowing you to use multiple lamps of the same type (such as twin headlights or multiple sidelights).
+
+| Lamp Type | Function / Behavior |
+|---|---|
+| `HEADLIGHT` | Fades in when lights turn on; supports high beams via auxiliary switch. |
+| `SIDELIGHT` | Standard running lights; can flash with hazards. |
+| `BRAKELIGHT` | Illuminates brightly when braking. |
+| `REVERSELIGHT` | Activates when reversing; can flash with hazards. |
+| `TURN_LEFT` / `TURN_RIGHT` | Flashes when wheels turn past 30°. |
+| `EXHAUST` | Flickers with a flame effect during turbo acceleration. |
+| `FOGLIGHT` | Controlled by fog lamp settings. |
+| `OTHER` | Running and dark colors only (side markers, spare LEDs). |
+| `STATUS` | Acts as a diagnostic status LED. |
+
+> [!TIP]
+> Always include spare LEDs at the end of your strip as `OTHER` (with all colors set to off) so stray data doesn't cause flickering on unused segments.
+
+## Underglow Effects
+
+When the Underglow feature is enabled, an independent strip (up to 60 LEDs, split evenly into two sides) mirrors your driving states and switch selections. 
+
+You can cycle through various effects using an auxiliary switch mapped to **Underglow mode**:
+
+| Position | Effect |
+|---|---|
+| 1 | Off |
+| 2 | Solid (Underglow 1) |
+| 3 | Knob color (hue controlled by an aux knob) |
+| 4 | Comet (running lights along both sides) |
+| 5 | Rainbow march |
+| 6 | Rainbow wave |
+| 7 | Knob color |
+| 8 | Steering dimmer (steer right/left to brighten/dim) |
+| 9 | Off |
+
+## Spectator Lights
+
+The spectator light bar is a short sequence of LEDs (defaulting to 5) that visually communicates throttle and brake inputs to anyone watching:
+
+- **Idle**: Entire bar glows in the spectator idle color (blue).
+- **Throttle**: Fills in with the throttle color (green) as you accelerate, starting a quick flash on the final LED once full throttle percentage is reached.
+- **Brake**: Fills in with the brake color (red). At full brake, alternating LEDs flash quickly while the rest remain lit.
+- **Turbo**: Exceeding the turbo percentage threshold causes the entire bar to flash green.
+
+## Web UI Previews and Testing
+
+The web interface includes helper functions to test and preview your lamp configuration in real time without needing to manually trigger physical inputs on your transmitter.
+
+<Steps>
+<Step title="Open the Web UI">
+Connect to your controller's web dashboard via Wi-Fi.
+</Step>
+<Step title="Navigate to Lighting Settings">
+Go to the **Lamps** or **Colours** screen to view your configured layout and color slots.
+</Step>
+<Step title="Trigger a Preview">
+Use the interactive preview controls to test specific color slots, underglow patterns, or order tests. The controller automatically reverts to normal operation after a brief timeout if communication stops.
+</Step>
+</Steps>
+
+> [!WARNING]
+> Ensure your power supply (BEC) limits are correctly configured in the setup menu. Drawing more current than your 5V supply can provide will cause voltage sags and board resets.

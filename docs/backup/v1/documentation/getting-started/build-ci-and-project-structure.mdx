@@ -1,0 +1,98 @@
+Welcome to the guide on managing PlatformIO configurations, build environments, and project file organization for PixelDrift. Here you'll learn how the project is structured, how builds are configured, and how to work with firmware versions.
+
+**Firmware releases are held on the GitHub repo. Unless you specifically want to build you own FW, please download the latest from: (link to releases)**
+
+## Project Structure Overview
+
+A clean and predictable project layout makes it easy to find source files, configuration options, and custom libraries. Here is how the PixelDrift project files are organized:
+
+| Directory / File | Purpose |
+|---|---|
+| `src/` | Contains the main C++ source files (including `main.cpp`). |
+| `include/` | Stores project header files (`.h`) and automatically generated build files. |
+| `lib/` | Houses private, project-specific libraries. |
+| `tools/` | Python scripts used during the pre-build process (such as UI embedding and build date stamping). |
+| `platformio.ini` | The core PlatformIO project configuration file. |
+
+<Tip>
+  The `include/` directory also receives generated files at build time, such as `build_date.h`, which stamps your firmware with the exact date of compilation.
+</Tip>
+
+## Configuring PlatformIO (`platformio.ini`)
+
+The `platformio.ini` file dictates how your project builds, which libraries it uses, and what hardware targets are supported. PixelDrift uses a `[common]` configuration block to share settings across multiple board environments.
+
+Here is a look at how dependencies and pre-build scripts are wired up in `platformio.ini`:
+
+```ini
+[common]
+platform = https://github.com/pioarduino/platform-espressif32/releases/download/stable/platform-espressif32.zip
+framework = arduino
+board_build.partitions = partitions_4MB_ota.csv
+board_build.filesystem = littlefs
+
+; Run pre-build scripts to bundle UI assets and inject the build date
+extra_scripts =
+	pre:tools/embed_ui.py
+	pre:tools/build_date.py
+
+lib_deps = 
+	bblanchon/ArduinoJson@^7.4.2
+	esp32async/ESPAsyncWebServer@^3.12.1
+	fastled/FastLED@^3.10.9
+	https://github.com/GazTech-Industries/Sanwa_SSL_Decoder.git#v1.0.0
+	https://github.com/GazTech-Industries/SBUS_decoder.git#v1.0.0
+	https://github.com/GazTech-Industries/RC_PWM_Decoder.git#v1.0.0
+```
+
+## Managing Firmware Versions
+
+PixelDrift uses semantic versioning (`MAJOR.MINOR.FIX`), which is defined in a single location near the top of `src/main.cpp`:
+
+```cpp
+#define VERSION_MAJOR 0
+#define VERSION_MINOR 4
+#define VERSION_FIX 0
+```
+
+When you contribute changes or prepare a Pull Request, use the guidelines below to determine how to bump the version number.
+
+| When your PR... | Version Bump | Example |
+|---|---|---|
+| Fixes a bug or makes a small tweak (no new features) | **FIX** | `0.4.0` → `0.4.1` |
+| Adds a feature, setting, page, or API call | **MINOR** | `0.4.1` → `0.5.0` |
+| Breaks existing compatibility (e.g., old config structures or API changes) | **MAJOR** | `0.5.0` → `1.0.0` |
+
+<Warning>
+  Do not manually edit the build date in your source files. The `tools/build_date.py` script automatically populates the compile date when you build the firmware.
+</Warning>
+
+## Automated Builds and CI
+
+GitHub Actions automatically compiles every board environment defined in `platformio.ini` whenever you push to a branch or open a pull request. You don't need a local hardware setup just to verify that your code compiles successfully!
+
+<Steps>
+  <Step title="Open your Pull Request">
+    Push your changes to a feature branch and open a PR on GitHub.
+  </Step>
+  <Step title="Check the build status">
+    Navigate to the **Actions** tab or check the summary section of your PR to view individual build results for each target board.
+  </Step>
+  <Step title="Download built artifacts">
+    Scroll down to the **Artifacts** section of a completed workflow run to download compiled binaries (`firmware.bin` and `firmware-factory.bin`) for flashing or OTA updates.
+  </Step>
+</Steps>
+<Accordion>
+  <AccordionTab title="How are receiver libraries handled?" >
+
+    Receiver decoders (like SBUS, Sanwa SSL, and RC PWM) are hosted in separate public repositories under GazTech-Industries and pulled into `platformio.ini` via specific Git release tags. To update a decoder, make your changes in its dedicated repository first, bump its version, and then update the corresponding tag reference in PixelDrift.
+
+  </AccordionTab>
+
+  <AccordionTab title="Where are released binaries stored?" >
+
+    After every successful merge to the `main` branch, an automated bot places each board's compiled app and full recovery image into the `firmware/<board>/` directory alongside an updated `README.md`. Be sure to pull the latest changes before pushing new commits to avoid conflicts!
+
+  </AccordionTab>
+
+</Accordion>

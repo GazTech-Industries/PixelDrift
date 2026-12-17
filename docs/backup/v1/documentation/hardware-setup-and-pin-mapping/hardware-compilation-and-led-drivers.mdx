@@ -1,0 +1,63 @@
+Welcome to the hardware compilation and LED driver guide for PixelDrift. Here, you'll learn how to configure your PlatformIO build flags and understand the custom RMT driver architecture designed specifically for reliable, glitch-free LED strip performance on the ESP32-S3.
+
+## PlatformIO Build Flags
+
+When compiling PixelDrift for your hardware target, PlatformIO build flags control chip features, pin allocations, and timing behaviors. For example, the `esp32s3_supermini` environment utilizes specific flags to manage memory, chip architecture, and DMA transmission for short LED strips.
+
+Here is an example configuration snippet for the ESP32-S3 SuperMini target:
+
+```ini
+[env:esp32s3_supermini]
+board = esp32s3_supermini
+extends = common
+build_flags =
+	-D BOARD_ESP32_S3_SUPER_MINI
+	-D BOARD_CHIP_ESP32S3
+	-D SET_NUM_OF_RGBW=0
+	; Send the first LED strip with DMA even though it's short, so Wi-Fi interrupts can't
+	; break up its data (FastLED skips DMA under ~42 LEDs by default). The S3 has one RMT DMA channel.
+	-D FL_RMT5_DMA_AUTO=0
+```
+
+<Tip>
+  Setting `-D FL_RMT5_DMA_AUTO=0` forces DMA usage on shorter LED strips. This prevents Wi-Fi background tasks from interrupting data transmission and causing visual artifacts on your display.
+</Tip>
+
+## Custom RMT Driver Architecture
+
+Standard LED libraries can occasionally suffer from late refill interrupts on the ESP32-S3, which lead to shifted colors or duplicated frame data. PixelDrift features a custom RMT (Remote Control Transceiver) driver built for ESP-IDF 5 and later to solve these timing issues.
+
+### Key Architectural Improvements
+
+The custom driver improves upon standard implementations in several important ways:
+
+- **Bigger Buffers:** By borrowing memory channels from unused receiver blocks, the driver expands transmit memory. Channel 0 gets 3 blocks (144 symbols) and Channel 3 gets 5 blocks (240 symbols), providing up to 200 microseconds of refill slack.
+- **Cooperative Queueing:** Strips take turns transmitting. Up to two strips send simultaneously, while others wait in a queue managed by an interrupt.
+- **IRAM Safety:** The RMT interrupt runs at level 3 in internal RAM, ensuring uninterrupted operation even when the device is actively writing settings or Wi-Fi data to flash memory.
+- **Smart Late Refill Handling:** If a refill is running late, the driver safely terminates the frame on a whole LED boundary rather than repeating old data or sending corrupted signals.
+
+## Core API Reference
+
+The custom RMT driver integrates directly into FastLED as an `RmtLedController`. You can interact with the driver programmatically using the functions provided in `src/led_rmt.h`:
+
+| Function | Description |
+|---|---|
+| `bool ledRmtAvailable()` | Returns true if the current build supports the custom driver (ESP32-S3 with ESP-IDF 5+). |
+| `bool ledRmtBegin(Print& log)` | Initializes the RMT and its interrupt. Call once during `setup()`. |
+| `int ledRmtAddStrip(...)` | Adds an LED strip with custom pin, count, color depth, and timing parameters. Returns strip ID or `-1` if full. |
+| `uint16_t ledRmtLedCount(int strip)` | Returns the total number of LEDs configured for the specified strip. |
+
+<Accordion>
+  <AccordionTab title="Why use a custom RMT driver instead of the default?" >
+
+    FastLED's default RMT5 driver uses smaller memory blocks and shorter refill windows (~30 microseconds) on the ESP32-S3. When Wi-Fi traffic or flash operations delay an interrupt, the hardware may resend old data, causing visible color shifts down the strip. The custom driver expands buffer sizes and runs safely in internal RAM to prevent these glitches.
+
+  </AccordionTab>
+
+  <AccordionTab title="What core does the RMT interrupt run on?" >
+
+    The interrupt is allocated on the core that invokes `ledRmtBegin()`, which is typically Arduino's loop core (Core 1). This keeps it isolated from heavy Wi-Fi background operations running on Core 0.
+
+  </AccordionTab>
+
+</Accordion>

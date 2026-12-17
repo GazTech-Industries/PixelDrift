@@ -1,0 +1,68 @@
+Configure and customize your vehicle's appearance, underglow effects, and hardware outputs to bring your RC car to life. This guide covers everything you need to know about setting up LED strips, color slots, and auxiliary channels.
+
+## LED Outputs and Hardware
+
+The controller supports multiple LED strips and hardware outputs, giving you full control over how your vehicle's lighting is powered and arranged. You can assign different LED chips and color orders to suit your specific hardware setup.
+
+### Supported LED Outputs
+
+| Output ID | Description | Typical Use |
+| :--- | :--- | :--- |
+| `OUT_CAR_RGB` | Standard RGB car lamps | Headlights, taillights, indicators |
+| `OUT_UNDERGLOW` | Underbody lighting strip | Chassis underglow effects |
+| `OUT_CAR_RGBW` | RGBW car lamps with dedicated white channel | Bright, true-white illumination |
+| `OUT_SPECTATOR` | Spectator light bar | Throttle and brake status display |
+
+> [!TIP]
+> The system automatically manages power consumption. You can configure a milliamp limit (`limitMa`) in your power settings to protect your battery and voltage regulator from overdraw.
+
+## Color Slots
+
+Lamps in your vehicle do not store raw color values directly; instead, they reference **Color Slots**. This means if you want to change your headlight color globally, you only need to update the `COL_HEADLIGHT` slot rather than editing every individual lamp.
+
+The controller features dedicated slots for:
+- **Lighting basics**: Headlights, high beams, sidelights, and daytime running lights (DRLs).
+- **Signaling**: Brake lights, reverse lights, turn signals, and fog lights.
+- **Effects**: Underglow themes (`COL_UNDERGLOW_1`, `COL_UNDERGLOW_2`, `COL_UNDERGLOW_MAN`) and spectator indicators.
+
+## Underglow Effects
+
+Underglow lighting can be customized with dynamic patterns, speeds, and brightness levels. You can map an auxiliary switch to cycle through up to 9 different underglow positions (`UG_SWITCH_POSITIONS`).
+
+### Available Underglow Patterns
+
+- **Solid Colors**: Illuminate the entire underglow in preset primary or secondary tones.
+- **Comet Chaser**: Moving light segments that track along both sides of the chassis.
+- **Rainbow & Rainbow Wave**: Smooth, shifting color gradients.
+- **Dynamic Fading**: Front-to-back color blending and slow color-cycle modes.
+
+```json
+{
+  "underglow": {
+    "brightness": 180,
+    "speed": 5,
+    "knobBrightness": false
+  }
+}
+```
+
+## Auxiliary Channels
+
+Auxiliary channels let you trigger custom behaviors using spare switches on your radio controller. You can assign functions such as toggling main lights, flashing high beams, adjusting underglow brightness, or activating the spectator bar.
+
+<Accordion>
+<AccordionTab title="How do I calibrate my RC receiver?">
+The controller supports SBUS, Sanwa, and standard PWM receivers. Calibration is handled automatically using the channel travel limits (`RC_CAL_MIN` to `RC_CAL_MAX`), ensuring smooth response times for steering, throttle, and auxiliary triggers.
+</AccordionTab>
+<AccordionTab title="What happens if the power limit is exceeded?">
+If your lighting setup exceeds the configured `limitMa` threshold, the system intelligently dims power-heavy effects—such as the underglow and spectator bar—while keeping essential driving lights fully illuminated.
+</AccordionTab>
+</Accordion>
+
+## Next Steps
+
+Explore additional guides to fine-tune your vehicle's performance and connectivity options.
+
+<Card title="Wi-Fi and Network Setup" icon="pi pi-wifi" href="/docs/wifi-setup">
+Learn how to connect to your vehicle's access point and access the web settings dashboard.
+</Card>

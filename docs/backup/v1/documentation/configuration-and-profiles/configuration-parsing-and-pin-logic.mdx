@@ -1,0 +1,73 @@
+Configuration parsing and pin validation ensure that your lighting profiles, color values, and hardware assignments load correctly. This guide walks you through how PixelDrift reads JSON configurations, maps friendly names to internal settings, and validates board pins to prevent conflicts.
+
+## Understanding Configuration Management
+
+The system reads settings from a central JSON structure, translating human-readable strings into efficient internal identifiers (enums). This makes it easy to edit profiles manually or via configuration tools while keeping runtime performance fast.
+
+### Key Translation Lookups
+
+When parsing configurations, the system converts text names into numeric IDs for various parameters:
+
+| Category | Description | Example Values |
+|---|---|---|
+| **Color Slots** | Lighting states and effects | `off`, `headlight`, `brake`, `reverse` |
+| **Lamp Kinds** | Functional lamp classification | `HEADLIGHT`, `BRAKELIGHT`, `TURN_LEFT` |
+| **LED Outputs** | Physical output driver channels | `carRgb`, `underglow`, `spectator` |
+| **RC Protocols** | Radio control signal types | `SBUS`, `SANWA`, `PWM` |
+
+## Pin Logic and Validation
+
+Hardware pins must be carefully validated to avoid conflicts—especially when using Pulse Width Modulation (PWM) receiver inputs that share capabilities with general LED outputs. 
+
+The configuration parser checks every assigned pin using a safety validation flow:
+
+```flowchart TD
+    A[Start Pin Validation] --> B{Is pin set to PIN_NONE?}
+    B -->|Yes| C[Return 'isn't set']
+    B -->|No| D{Is RC protocol set to PWM?}
+    D -->|Yes| E{Is pin a PWM input?}
+    E -->|Yes| F[Return 'is a PWM receiver input']
+    E -->|No| G{Is pin usable on this board?}
+    D -->|No| G
+    G -->|Yes| H[Return nullptr - Pin is valid]
+    G -->|No| I[Return 'isn't one this board can use']
+```
+
+### Automatic Pin Fixing (`fixLedPins`)
+
+If a configured pin is invalid or already claimed by another function, the system automatically attempts to resolve the issue:
+
+1. **Checks Availability:** Verifies if the requested pin is free and supported by the board.
+2. **Reassigns Defaults:** If a conflict or invalid pin is found, it falls back to the build default pin.
+3. **Logs Changes:** Outputs a helpful diagnostic message to the serial monitor indicating what changed and why.
+
+> [!TIP]
+> If you see fallback messages in your serial log regarding LED power or output pins, verify that your configuration does not overlap with reserved PWM receiver input pins.
+
+## Working with Color Values
+
+Colors are stored using Hue, Saturation, and Value (HSV) arrays. The configuration parser handles bidirectional conversion between JSON arrays and internal HSV structures.
+
+Here is an example of how HSV values are represented and parsed:
+
+```json
+{
+  "headlight": [0, 0, 255]
+}
+```
+
+When processing these arrays, the system ensures each component (`h`, `s`, `v`) stays within safe operational boundaries, clamping values to prevent rendering errors.
+
+## Frequently Asked Questions
+
+<Accordion>
+<AccordionTab title="What happens if a pin is already in use?">
+The configuration validator automatically detects the conflict, attempts to use the board's default fallback pin for that output, and logs the change to the serial console.
+</AccordionTab>
+<AccordionTab title="How are rear lamps automatically detected?">
+If a lamp's position coordinate (`y`) is not explicitly placed, the system checks its name for keywords like `REAR`, `BACK`, or `FRONT`, or categorizes it automatically if it is a designated brake or reverse light.
+</AccordionTab>
+<AccordionTab title="Can I use custom RC protocols?">
+The system supports standard built-in protocols (`SBUS`, `SANWA`, and `PWM`). Selecting `PWM` automatically reserves specific pins for receiver inputs to prevent output conflicts.
+</AccordionTab>
+</Accordion>

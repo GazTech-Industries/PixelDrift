@@ -1,0 +1,76 @@
+Converting raw remote control (RC) pulses into usable measurements is essential for translating stick movements into precise vehicle controls. This guide covers how raw receiver inputs are processed into angles, percentages, and deadzones.
+
+## Understanding RC Pulse Processing
+
+When your receiver communicates with the system, it sends raw pulse signals measured in microseconds (us). The system processes these signals to determine steering angles, throttle percentages, and auxiliary switch positions. 
+
+The processing pipeline takes raw receiver values, applies minimum and maximum range calibrations, accounts for deadzones around the center stick position, and scales the output to your desired format.
+
+```mermaid
+flowchart TD
+    A[Raw RC Pulse us] --> B["Range Validation and Remapping"]
+    B --> C["Deadzone Application"]
+    C --> D["Final Output: Angle, Percent, or Boolean"]
+```
+
+## Available Measurement Types
+
+Depending on the channel and how you want to use the input, you can convert raw pulses into several data types:
+
+| Measurement Type | Function | Description |
+|------------------|----------|-----------------------------|
+| **Angle** | `SerialRC_getAngle()` | Maps pulses to an angular range, typically `0` to `180` degrees. |
+| **Percent** | `SerialRC_getPercent()` | Converts the pulse range into a percentage from `0` to `100%` (or scaled for throttle). |
+| **Boolean** | `SerialRC_getBoolean()` | Returns `true` or `false` depending on whether the pulse is above the range center. |
+| **Custom Map** | `SerialRC_map()` | Remaps the pulse to a custom minimum and maximum output range. |
+
+## Configuring Deadzones
+
+Deadzones help prevent unintended minor movements when your controller sticks are resting at the neutral center position. Any input within the deadzone threshold is treated as neutral (zero).
+
+When you apply a deadband percentage, the system stretches the remaining range back out so that pushing the stick all the way to the edge still reaches 100% output.
+
+```c
+// Example of deadband processing on a percentage reading
+float applyDeadband(float pct, uint8_t deadbandPct){
+    if (deadbandPct >= 100) return 0;
+    const float mag = fabsf(pct);
+    if (mag <= deadbandPct) return 0;
+    const float out = (mag - deadbandPct) * 100.0f / (100 - deadbandPct);
+    return pct < 0 ? -out : out;
+}
+```
+
+> [!TIP]
+> If your vehicle drifts slightly when you let go of the controls, try increasing your steering or throttle deadband percentage slightly in your configuration.
+
+## Calibrating and Managing Ranges
+
+To ensure your inputs respond accurately across different controllers, you can manage and reset channel ranges programmatically or through your configuration files.
+
+<Steps>
+<Step title="Check range values">
+Verify your minimum and maximum pulse bounds (`pulseMin` and `pulseMax`) to match your specific transmitter hardware.
+</Step>
+<Step title="Set custom ranges">
+Use range configuration functions to define custom boundaries or reset them to default values if inputs feel unresponsive.
+</Step>
+<Step title="Test neutral positions">
+Ensure your transmitter is completely centered when powering up or running neutral re-measurements.
+</Step>
+</Steps>
+
+## Frequently Asked Questions
+
+<Accordion>
+<AccordionTab title="What happens if the RC signal is lost?">
+If the system stops receiving valid signals for longer than the timeout period (`RC_LOST_MS`), steering and throttle values automatically default to a safe neutral state (straight and stopped).
+</AccordionTab>
+<AccordionTab title="How do I reverse a channel's direction?">
+Channel directions can be inverted in your configuration settings. When reversed, the pulse scaling automatically mirrors itself between the minimum and maximum bounds.
+</AccordionTab>
+</Accordion>
+
+<Card title="Receiver Configuration" icon="fa fa-cog" href="/docs/receiver-configuration">
+Learn more about setting up your receiver hardware and adjusting PWM parameters.
+</Card>

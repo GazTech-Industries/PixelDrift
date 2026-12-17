@@ -1,0 +1,108 @@
+Managing LED rendering pipelines, dynamic current consumption, and hardware diagnostics helps keep your lighting setup vibrant, safe, and reliable. This guide covers color remapping, intelligent power management, and built-in testing features.
+
+## Color Buffer Remapping and Ordering
+
+Different LED strips wire their color channels in various sequences (such as RGB, GRB, or BGR). Remapping color buffers ensures that your reds, greens, and blues always display correctly regardless of the physical strip wiring.
+
+The system supports the standard color configurations:
+
+| Order Name | Channel Sequence |
+|------------|------------------|
+| **RGB** | Red, Green, Blue |
+| **RBG** | Red, Blue, Green |
+| **GRB** | Green, Red, Blue |
+| **GBR** | Green, Blue, Red |
+| **BRG** | Blue, Red, Green |
+| **BGR** | Blue, Green, Red |
+
+Color orders are read directly from your configuration file (`config.json`) before every frame renders via `applyLedColourOrder()`. This means any channel adjustments you make in the settings take effect immediately.
+
+```cpp
+// Example: Copying pixels into the correct output buffer order
+static void copyInColourOrder(const CRGB* in, CRGB* out, uint16_t count, uint8_t order){
+    if (order >= pixeldrift::NUM_COLOUR_ORDERS){
+        order = pixeldrift::ORDER_RGB;
+    }
+    const uint8_t* src = COLOUR_ORDER_SOURCE[order];
+    for (uint16_t i = 0; i < count; i++){
+        out[i] = CRGB(in[i].raw[src[0]], in[i].raw[src[1]], in[i].raw[src[2]]);
+    }
+}
+```
+
+> [!TIP]
+> If your strips display incorrect colors (for example, red appearing blue), check your output configuration settings and cycle through the color orders until the test pattern matches.
+
+---
+
+## Dynamic Power Management and Limits
+
+Because a single 5V power supply often feeds both the onboard controller and the LED strips, drawing too much current can cause a voltage sag and reset the board. 
+
+The system calculates expected frame current consumption in real time and scales down brightness automatically if it approaches your configured ceiling (`limitMa`).
+
+```mermaid
+flowchart TD
+    A["Render Frame"] --> B["Calculate Expected Current (WLED-style)"]
+    B --> C{Exceeds limitMa?}
+    C -->|Yes| D["Dim Frame (Apply scaling factors)"]
+    C -->|No| E["Render at Full Brightness"]
+    D --> F["FastLED.show()"]
+    E --> F
+```
+
+### How Power Calculation Works
+
+1. **LED Current Estimate**: Derived from the brightness cap, the sum of active color channels, and the milliamps per LED (`maPerLed`). For RGBW strips, the white channel is automatically factored in by taking the minimum value of Red, Green, and Blue.
+2. **Idle Overhead**: Accounts for dark LEDs (approx. `1 mA` per LED) plus baseline board power (`boardMa`).
+3. **Dimming Priority**: When `carFirst` is enabled, auxiliary outputs like underglow and spectator bars give up their current budget first. Main car lamps are only dimmed once auxiliary lights are completely dark. Otherwise, all channels dim proportionally together.
+
+> [!WARNING]
+> Setting your `limitMa` too close to your power supply's absolute maximum output can cause instability during bright white flashes or turbo effects. Always leave a safe performance buffer.
+
+---
+
+## Status LED Indicators
+
+Status lamps communicate the controller's current state directly on your hardware. The system updates status colors on every loop cycle.
+
+| State Name | Color / Animation | Description |
+|------------|-------------------|-------------|
+| **driving** | Green | Wi-Fi is off and receiver signal is healthy. |
+| **wifiWaiting** | Blue (Breathing) | Wi-Fi is enabled, but no phone has connected yet. |
+| **phoneJoined** | Blue (Solid) | Wi-Fi is enabled and a phone is connected. |
+| **noReceiver** | Orange | No signal detected from the receiver (check wiring/binding). |
+| **receiverFailsafe** | Orange (Flashing) | Frames are arriving, but the receiver lost connection to the transmitter. |
+| **powerLimit** | Red | The automatic power limiter is currently dimming the LEDs. |
+| **updating** | Purple (Fast Flash) | A firmware update (OTA) is currently in progress. |
+
+---
+
+## Testing and Calibration
+
+Built-in troubleshooting routines help you isolate wiring mistakes, verify color accuracy, and identify specific lamps without disrupting your active light sequences.
+
+<Steps>
+<Step title="Run Color Order Tests">
+Use the setup screen's color-order test to send pure Red, Green, or Blue channels to a specific output. If your LEDs light up with the wrong color, update your strip's color order setting.
+</Step>
+<Step title="Preview Color Slots">
+Select a specific color slot in the settings to illuminate only the lamps utilizing that color, while all other LEDs temporarily go dark.
+</Step>
+<Step title="Identify Individual Lamps">
+Trigger individual lamp identification to light up a target LED in solid white, making it easy to locate physical wiring positions on your vehicle.
+</Step>
+</Steps>
+
+<Accordion>
+<AccordionTab title="Why is my status LED staying red?">
+The status LED holds the red **powerLimit** state for up to 2 seconds after dimming stops. This ensures you can still spot brief, high-current bursts like turbo pops or sudden acceleration flashes.
+</AccordionTab>
+<AccordionTab title="How do I test underglow effects independently?">
+You can trigger standalone underglow previews directly from the Lamps screen (`Show on the car`). This forces the LED power rail active and renders the selected effect even when the main lighting sequence is paused.
+</AccordionTab>
+</Accordion>
+
+<Card title="Advanced Configuration" icon="pi pi-cog" href="/docs/advanced-drivers">
+Explore deep-dive configuration options for custom driver outputs and telemetry tuning.
+</Card>

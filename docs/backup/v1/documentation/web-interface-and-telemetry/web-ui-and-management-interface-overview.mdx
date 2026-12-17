@@ -1,0 +1,60 @@
+The PixelDrift lighting controller features a built-in web-based management interface, allowing you to configure lights, receivers, profiles, and hardware settings directly from your phone, tablet, or computer. You can customize your RC drift car's appearance and behavior on the fly without needing any external apps or cables.
+
+<Card title="Quick Wi-Fi Access" icon="pi pi-wifi" href="#getting-connected">
+At power-up, your board creates its own open Wi-Fi network (`PixelDrift-XXXX`) so you can connect instantly.
+</Card>
+
+## Getting Connected
+
+When you power on your RC car, the onboard ESP32-S3 creates a local Wi-Fi network. You have a short window of time to join this network before it automatically turns off to save power during a run.
+
+<Steps>
+<Step title="Power on the car">
+Turn on your RC car. The board will open its own Wi-Fi access point, named `PixelDrift-XXXX` (where `XXXX` is unique to your board).
+</Step>
+<Step title="Join the Wi-Fi network">
+Within **2 minutes** of powering up, open your phone or laptop's Wi-Fi settings and connect to `PixelDrift-XXXX`. 
+</Step>
+<Step title="Open the dashboard">
+Open your web browser and navigate to **http://192.168.4.1**. If your device asks whether to stay connected to a network with no internet access, confirm yes.
+</Step>
+<Step title="Finish and drive">
+Once you've finished tweaking your settings, tap **Done, back to driving** at the top of the Status screen. Wi-Fi turns off and your car is ready to drive!
+</Step>
+</Steps>
+
+> [!TIP]
+> **Troubleshooting connection issues:** If the page doesn't load right away, try temporarily turning off mobile data on your phone so it doesn't try to route the local IP through your cellular connection.
+
+## Exploring the Web Interface
+
+The web interface is divided into five main screens accessible from the bottom or top navigation bar. Every change you make updates the car's lights instantly.
+
+| Screen | What you can configure |
+|---|---|
+| **Status** | Live car view, battery/power draw meter, RC input bars, and the **Done, back to driving** exit button. |
+| **Lamps** | Add, remove, rename, or reorder lamps along the strip. Apply body-kit starting presets like JDM or US style. |
+| **Colours** | Adjust hue, saturation, and brightness for colour slots and underglow effects. Use **Show on the car** to preview live. |
+| **RC** | Configure receiver type (SBUS, Sanwa SSL, PWM), deadbands, channel ranges, stick learning, and auxiliary switch jobs. |
+| **Setup** | Manage saved profiles, LED output pins and counts, global power limits, Wi-Fi details, backups, and system reboots. |
+
+## Profiles and Presets
+
+If you move your controller between different RC bodies or want to experiment with different lighting configurations, you can use **Profiles**.
+
+- **Profiles**: Save up to 8 named copies of your settings (everything except Wi-Fi and page layout). Profiles survive factory resets, and the welcome page features quick-load buttons for your two most recently used profiles.
+- **Body-Kit Presets**: Instantly apply pre-made lighting layouts on the Lamps screen, such as **JDM drift**, **US with side markers**, or **Simple** (headlights and brake lights only), without altering your hardware wiring pins or receiver settings.
+
+## Home Screen Integration
+
+You can add PixelDrift directly to your mobile device's home screen for an app-like experience:
+
+- **iPhone / iPad (Safari)**: Tap the share button and choose **Add to Home Screen** to open the management interface in full-screen mode just like a native app.
+- **Android (Chrome)**: Because the car uses a local network connection (`http`), Android creates a browser shortcut. For advanced app-like usage, alternative web-app wrappers or trusted origin flags can be configured in Chrome.
+
+## Managing Settings and Backups
+
+You never have to worry about losing your custom configurations. The Setup screen includes a **Backup** section where you can export your settings as a `.json` file or import a saved configuration onto a new board. 
+
+> [!WARNING]
+> Wi-Fi passwords are never included in exported backup files for security reasons. You will need to re-enter your Wi-Fi password if you import a settings file onto a fresh board.

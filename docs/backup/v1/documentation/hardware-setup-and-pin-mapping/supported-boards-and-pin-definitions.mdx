@@ -1,0 +1,81 @@
+Configuring your hardware targets and pin mappings correctly ensures reliable lighting, power management, and receiver communication. This guide walks you through supported microcontroller boards, factory default pin assignments, and power protection settings.
+
+## Supported Microcontroller Boards
+
+PixelDrift supports three ESP32-based target boards. Each board uses the same 4 MB partition layout, which provides dual OTA app slots and local storage for your `config.json` preferences and lighting profiles.
+
+| Board | PlatformIO Target | Status |
+|---|---|---|
+| ESP32-S3 SuperMini | `esp32s3_supermini` | Main test bench board |
+| Seeed XIAO ESP32S3 | `seeed_xiao_esp32s3` | Main board used in the car |
+| Seeed XIAO ESP32C3 | `seeed_seeed_xiao_esp32c3` | Shelved (builds successfully, but untested) |
+
+<Tip>
+  If you are using the Seeed XIAO ESP32S3, make sure to attach its external U.FL antenna to maintain a stable Wi-Fi connection.
+</Tip>
+
+## Default Pin Mappings
+
+Each output has a factory-default pin assigned depending on your chosen board. You can easily remap these pins later through the web setup interface if your custom wiring requires it.
+
+| Function | XIAO ESP32S3 | ESP32-S3 SuperMini | XIAO ESP32C3 |
+|---|---|---|---|
+| Car strip (RGB part) | `D0` (GPIO1) | `GPIO1` | `GPIO0` |
+| Underglow | `D1` (GPIO2) | `GPIO2` | `GPIO1` |
+| Car strip (RGBW part) | `D2` (GPIO3) | `GPIO3` | `D0` (GPIO2) |
+| LED power switch | `D3` (GPIO4) | `GPIO4` | `D1` (GPIO3) |
+| Spectator lights | `D9` (GPIO8) | `GPIO8` | `D2` (GPIO4) |
+| SBUS / Sanwa receiver | `D7` / `RX` (GPIO44) | `RX` (GPIO44) | UART1 (Not configured) |
+| PWM Throttle / Steering / Aux 1 | `D4` / `D5` / `D8` (GPIO 5 / 6 / 7) | `GPIO 5 / 6 / 7` | `D3` / `D4` / `D5` (GPIO 5 / 6 / 7) |
+| PWM Aux 2 | `D7` / `RX` (GPIO44) | `RX` (GPIO44) | `D10` (GPIO10) |
+
+## LED Outputs and Power Limits
+
+Your lighting setup is split across four distinct outputs. To prevent the board from resetting due to voltage drops, the firmware monitors current draw and automatically dims frames if they exceed your configured safety limits.
+
+### Power Management Configuration
+
+You can configure power limits directly in your setup preferences:
+
+```cpp
+#define LED_POWER_LIMIT_MA 2000
+#define BOARD_MA 150
+#define LED_POWER_CAR_FIRST true
+#define RGB_LED_MA 55
+#define RGBW_LED_MA 80
+#define UG_LED_MA 55
+#define SPEC_LED_MA 55
+```
+
+<Warning>
+  Always power your LED strips directly from the vehicle's 5V BEC power supply rather than drawing heavy LED current through the microcontroller board itself.
+</Warning>
+
+## Frequently Asked Questions
+
+<Accordion>
+  <AccordionTab title="Why are my LEDs flickering or showing incorrect colors?" >
+
+    Flickering on the first LED is almost always a wiring or signal integrity issue. Check your data line joints and consider using a 74HCT-type level shifter if you have a long cable run from your 3.3V ESP32 board to the 5V strips.
+
+  </AccordionTab>
+
+  <AccordionTab title="How do I fix incorrect LED colors?" >
+
+    You can test and correct your color order live using the **Test the colour order** option on the Setup web page. If red displays as green, simply swap the corresponding letters in your configuration (for example, changing `GRB` to `RGB`).
+
+  </AccordionTab>
+
+  <AccordionTab title="Can I use two-wire LED strips with a clock line?" >
+
+    No. PixelDrift currently supports single-data-wire chipsets (such as WS2812B, SK6812, and WS2813). Two-wire strips like APA102 or WS2801 are not supported.
+
+  </AccordionTab>
+
+</Accordion>
+
+<Card title="View Release Artifacts" icon="fa fa-rocket" href="https://github.com/acme/repo/releases">
+
+Need compiled binaries? Check out the GitHub Actions automated build artifacts for your board target.
+
+</Card>

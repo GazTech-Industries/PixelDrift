@@ -1,0 +1,74 @@
+Bring your vehicle to life with dynamic underglow LED animations, pattern generators, and intuitive brightness controls. You can easily customize your setup with color fades, chasing comet effects, and convenient steering-based dimming.
+
+## Available Underglow Effects
+
+Your lighting system includes a variety of built-in visual effects. Each effect draws its colors from your configured underglow color slots and adjusts to your chosen speed (ranging from 1 to 10, with 5 as the default).
+
+| Effect | Description |
+|--------|-------------|
+| **Solid 1** | Displays a solid color using Underglow Color Slot 1. |
+| **Solid 2** | Displays a solid color using Underglow Color Slot 2. |
+| **Knob** | Uses color determined by an auxiliary control knob. |
+| **Comet** | Chasing comet lights that move along both sides of the vehicle. |
+| **Rainbow** | A vibrant rainbow pattern marching across the entire underglow strip. |
+| **Rainbow Wave** | A dynamic rainbow pattern that swings smoothly back and forth. |
+| **Color Cycle** | The entire underglow slowly cycles through the color spectrum. |
+| **Fade 2** | Blends smoothly from Underglow Color Slot 1 at the front to Slot 2 at the back. |
+| **Dimmer** | An interactive mode that lets you adjust brightness using your steering controls. |
+| **Off** | Turns off all underglow LEDs. |
+
+> [!TIP]
+> You can fine-tune your effect speed and color slots in your configuration settings (`config.json`) to match your personal style.
+
+---
+
+## Steering-Based Brightness Dimming
+
+The **Steering Dimmer** effect lets you adjust your underglow brightness directly from your steering control without needing to reach for a dashboard switch or web interface.
+
+<Steps>
+<Step title="Activate the dimmer">
+Select the **Dimmer** effect in your lighting settings to enable steering control.
+</Step>
+<Step title="Adjust brightness">
+Steer right to brighten the underglow, or steer left to dim it. Holding past 30 degrees will adjust the brightness even faster.
+</Step>
+<Step title="Save your preference">
+Once you let go of the steering control, your new brightness level is automatically saved to your settings.
+</Step>
+</Steps>
+
+> [!NOTE]
+> When you reach the maximum brightness limit, the underglow will gently blink to let you know you have hit the ceiling.
+
+---
+
+## Underglow Control Flow
+
+Here is how the lighting system processes your inputs to determine the active underglow behavior:
+
+```mermaid
+flowchart TD
+    A[Start Frame] --> B{Aux Knob Set?}
+    B -->|Yes| C[Apply Aux Knob Brightness / Hue]
+    B -->|No| D[Apply Standard ugLevel / Config]
+    C --> E[Render Selected Underglow Effect]
+    D --> E
+    E --> F[Update LED Strips]
+```
+
+---
+
+## Frequently Asked Questions
+
+<Accordion>
+<AccordionTab title="How is the underglow strip organized?">
+The underglow strip is split into two equal sides, both starting from the front of the vehicle. Effects like comets mirror themselves identically across both sides.
+</AccordionTab>
+<AccordionTab title="What happens when the steering dimmer reaches its limit?">
+If you continue holding the steering to the right after reaching the maximum brightness limit, the lights will blink every 500 milliseconds to indicate that the upper limit has been reached.
+</AccordionTab>
+<AccordionTab title="Can I control brightness with an auxiliary knob?">
+Yes! If an auxiliary channel is configured as the underglow knob and set to control brightness, the system will dynamically scale your brightness based on that knob input.
+</AccordionTab>
+</Accordion>

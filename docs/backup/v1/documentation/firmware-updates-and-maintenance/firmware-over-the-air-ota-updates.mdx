@@ -1,0 +1,70 @@
+Keep your PixelDrift device running the latest features safely with Wi-Fi Firmware Over-the-Air (OTA) updates, partition slot management, and built-in rollback protection.
+
+## Overview of OTA Updates
+
+Firmware updates are sent directly to your device over Wi-Fi without needing a physical USB connection. The device uses a dual-partition memory layout, allowing it to safely download and verify new software in the background while the current version continues to run.
+
+<Card title="Safety First" icon="hi-shieldCheck-solid">
+The system automatically verifies compatibility, board names, and file signatures before swapping partitions, protecting your device from incorrect or corrupted updates.
+</Card>
+
+## How Firmware Updates Work
+
+The update process follows a reliable workflow to ensure your device never gets stuck with corrupted or incompatible software.
+
+```mermaid
+sequenceDiagram
+    participant User
+    participant WebUI
+    participant Device
+    participant Flash as Other Partition
+
+    User->>WebUI: Selects firmware.bin
+    WebUI->>Device: Uploads firmware file
+    Device->>Flash: Writes data to inactive slot
+    Device->>Device: Verifies magic bytes and board tag
+    Device-->>User: Update ready - restart required
+```
+
+## Performing an Update
+
+Follow these steps to update your device firmware safely using the web interface.
+
+<Steps>
+<Step title="Download the correct file">
+Obtain the `firmware.bin` file designated for your specific board model. Do not use `firmware-factory.bin`, as that file is reserved for initial flashing over USB.
+</Step>
+<Step title="Access the update interface">
+Navigate to the system management page in your browser where the OTA update control is hosted.
+</Step>
+<Step title="Upload and apply">
+Select your downloaded `firmware.bin` file, start the upload, and wait for the process to complete. Once finished, restart your device to boot into the new version.
+</Step>
+</Steps>
+
+> [!WARNING]
+> Always ensure you select `firmware.bin` and not `firmware-factory.bin`. Attempting to flash the factory image through the OTA interface will trigger an automatic abort to prevent partition corruption.
+
+## Version Tracking and Rollback Protection
+
+Your device maintains strict tracking of installed versions and active memory slots. 
+
+### Understanding Rollback Protection
+If newly uploaded firmware fails to boot properly or crashes shortly after startup, the system can automatically revert to the previous working version depending on your configuration:
+
+- **Automatic Rollback:** Enabled on supported bootloaders. If new firmware crashes or fails stability checks within the first 5 seconds, the bootloader safely rolls back to the previous partition.
+- **Manual Rollback ("Go Back"):** If a newly updated version runs successfully for a while but you prefer the previous behavior, you can manually trigger a revert to the alternative slot from the management dashboard.
+
+## Frequently Asked Questions
+
+<Accordion>
+<AccordionTab title="What should I do if my upload fails?">
+Ensure you are connected to a stable Wi-Fi network and selected the correct `firmware.bin` file that matches your board name. If an update stalls, cancel the upload and try again.
+</AccordionTab>
+<AccordionTab title="Why did my device automatically revert to an older version?">
+If the bootloader detects that newly installed firmware failed to start correctly or crashed during its initial startup period, it automatically rolls back to the safe, previously running partition.
+</AccordionTab>
+<AccordionTab title="How do I know which board version I have?">
+Every PixelDrift firmware contains an embedded tag (`PDFW1:<board>;<version>;`) that the device reads at boot to verify hardware compatibility.
+</AccordionTab>
+</Accordion>

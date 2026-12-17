@@ -1,0 +1,83 @@
+Welcome to the LED testing and diagnostics guide. Here you'll learn how to execute hardware tests, verify color orders, and understand compile-time safety assertions for your setup.
+
+## Overview of LED Testing Sequences
+
+When you are setting up new hardware or troubleshooting lighting behavior, built-in test modes help you isolate issues quickly. The system supports two primary hardware diagnostic routines: color order verification and light mode cycling.
+
+<Card title="Quick Diagnostics" icon="pi pi-cog" href="#running-color-order-tests">
+Jump straight into verifying your RGB/RGBW wiring and color channels.
+</Card>
+
+---
+
+## Running Diagnostics
+
+You can perform structured testing using the built-in terminal commands and step modes. 
+
+<Steps>
+<Step title="Enable Test Flags">
+Ensure your firmware has `LED_TEST` enabled along with the specific test routine flag (`LED_SET_COLOR_ORDER` or `LED_SET_COLORS`) in your build configuration.
+</Step>
+<Step title="Monitor the Terminal">
+Open your serial terminal to view real-time feedback and step names as the firmware loops through each diagnostic phase.
+</Step>
+<Step title="Verify Visual Output">
+Observe your LED strips to confirm that colors display accurately without mismatch or flickering.
+</Step>
+</Steps>
+
+### 1. Color Order Verification Test
+
+If your LED strips display unexpected colors (for example, showing blue when green is requested), your color order configuration needs adjustment. The color order test steps through solid primary colors:
+
+```cpp
+// Cycles every LED: Red -> Green -> Blue -> Off
+void serviceLEDColorOrderTest();
+```
+
+| Step | Displayed Color | Terminal Output | Action if Incorrect |
+|---|---|---|---|
+| 0 | Red | `RED` | Check `*_LED_COLOR_ORDER` definition |
+| 1 | Green | `GREEN` | Check `*_LED_COLOR_ORDER` definition |
+| 2 | Blue | `BLUE` | Check `*_LED_COLOR_ORDER` definition |
+| 3 | Off | `OFF` | Verify power and ground connections |
+
+> [!TIP]
+> Valid color order definitions accepted by the configuration checker are `RGB`, `RBG`, `GRB`, `GBR`, `BRG`, and `BGR`.
+
+### 2. Light Mode Cycling Test
+
+Once your color order is verified, you can test complex lighting behaviors and animations. This routine cycles through standard operational modes so you can tune your `CAR_LAMPS` colors:
+
+* **Running Mode:** Tests standard running lights and headlight fade-ups.
+* **Function Mode:** Verifies auxiliary and functional lighting behaviors.
+* **Dark Mode:** Ensures lights power down correctly when inactive.
+* **Carstates 1 & 2:** Simulates active driving conditions, including high beams, braking triggers, underglow comet effects, and throttle signals.
+
+---
+
+## Compile-Time Safety Assertions
+
+To prevent runtime errors and misconfigurations, the firmware includes rigorous static assertions during the build process. These checks ensure your hardware layouts and chipsets match expected parameters before flashing to the board.
+
+```cpp
+// Example validation checks performed at compile time
+CHECK_LED_DEFINES(RGB_LED_CHIPSET, RGB_LED_COLOR_ORDER)
+CHECK_LED_DEFINES(RGBW_LED_CHIPSET, RGBW_LED_COLOR_ORDER)
+```
+
+> [!WARNING]
+> If a compile-time assertion fails, check your `config.h` and make sure your lamp kinds and LED chipset names match the supported system vocabulary.
+
+---
+
+## Frequently Asked Questions
+
+<Accordion>
+<AccordionTab title="What do I do if my underglow lights remain off during testing?">
+Verify whether neons are enabled in your configuration file. If `pixeldrift::config.features.neons` is disabled, the system automatically routes the underglow to the off state (`UGFX_OFF`).
+</AccordionTab>
+<AccordionTab title="How are default configuration values applied?">
+Settings defined in the user-configurable build area serve as factory defaults for `config.json`. They are written to the board on first boot or after a factory reset. Subsequent changes can be made directly via the web configuration page.
+</AccordionTab>
+</Accordion>

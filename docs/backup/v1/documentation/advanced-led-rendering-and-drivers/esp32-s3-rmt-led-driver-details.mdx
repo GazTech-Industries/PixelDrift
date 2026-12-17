@@ -1,0 +1,86 @@
+PixelDrift features a custom, high-performance RMT (Remote Control Transceiver) LED driver built specifically for the ESP32-S3. This driver bypasses standard framework limitations to provide precise timing, low-latency rendering, and efficient memory sharing for addressable LED strips.
+
+## Why a Custom Driver?
+
+Standard built-in drivers can encounter cache-safety issues during interrupts, accidentally resend stale data during late refills, and restrict how hardware memory blocks are shared. PixelDrift's custom driver addresses these challenges by directly interacting with the ESP32-S3 hardware registers.
+
+<Card title="ESP32-S3 Optimized" icon="pi pi-bolt" href="/docs/advanced/led-rendering">
+Built to leverage the ESP32-S3's unique RMT architecture, supporting dual transmit channels and borrowed receiver memory blocks.
+</Card>
+
+## Driver Architecture & Memory Management
+
+The driver relies on a fixed number of memory blocks and slots to stream pixel data smoothly without locking up the main CPU cores. 
+
+| Component | Capacity | Description |
+|---|---|---|
+| **Max Strips** | 8 strips | Maximum number of individual LED strips that can be registered. |
+| **Transmit Slots** | 2 slots | Active rendering slots mapped to hardware channels 0 and 3. |
+| **Memory Blocks** | 8 blocks (48 words each) | Hardware memory blocks shared and borrowed across transmit channels. |
+
+```flowchart TD
+    A["Start Frame"] --> B{"Slot Available?"}
+    B -- Yes --> C["Start on Slot"]
+    B -- No --> D["Queue Strip"]
+    C --> E["Fill RMT Memory Ring"]
+    E --> F["Hardware Transmits Bits"]
+    F --> G{"Threshold Reached?"}
+    G -- Yes --> H["Top Up Buffer / Send End Marker"]
+    G -- No --> F
+```
+
+## Initializing and Adding Strips
+
+Before you can stream colors to your LEDs, you must initialize the RMT driver and register your physical strips with their respective GPIO pins and timing requirements.
+
+<Steps>
+<Step title="Initialize the Driver">
+Call `ledRmtBegin()` early in your setup routine to configure the APB clock and allocate the high-priority interrupt.
+</Step>
+<Step title="Register a Strip">
+Use `ledRmtAddStrip()` to specify your data pin, total LED count, bytes per LED (typically 3 for RGB or 4 for RGBW), and protocol timing parameters.
+</Step>
+<Step title="Write and Send Frames">
+Retrieve your working frame buffer using `ledRmtFrame()`, modify your pixel colors, and push them to the hardware with `ledRmtSend()`.
+</Step>
+</Steps>
+
+Here is an example of how to initialize and configure the driver in your code:
+
+```cpp
+#include "led_rmt.h"
+
+// Initialize the RMT driver during setup
+void setup() {
+    Serial.begin(115200);
+    
+    if (pixeldrift::ledRmtBegin(Serial)) {
+        Serial.println("PixelDrift RMT LED driver started successfully!");
+    } else {
+        Serial.println("Failed to start RMT driver.");
+    }
+
+    // Add a WS2812B strip on GPIO 4 with 150 LEDs
+    // Pin, LED Count, Bytes Per LED, T1 (ns), T2 (ns), T3 (ns), Reset (us)
+    int stripId = pixeldrift::ledRmtAddStrip(4, 150, 3, 350, 800, 350, 300);
+}
+```
+
+> [!WARNING]
+> Because this driver directly accesses low-level RMT registers and interrupt vectors, **no other library** (such as FastLED or standard ESP-IDF RMT tasks) can use the RMT peripheral concurrently while PixelDrift is running.
+
+## Troubleshooting & Driver Health
+
+If a strip encounters transmission delays or fails to finish rendering within the expected timeframe, the driver automatically handles recovery to prevent system lockups.
+
+<Accordion>
+<AccordionTab title="What happens if a strip gets stuck?">
+If a strip fails to complete its transmission within 100 milliseconds (`STUCK_MS`), the driver triggers a safety recovery routine (`recover()`). This stops active channels, clears pending queues, resets strip states, and increments the stuck counter so your animation loop can keep running smoothly.
+</AccordionTab>
+<AccordionTab title="How do I monitor driver performance?">
+You can call `ledRmtStats()` to pull active metrics including total frames rendered, cut frames, stale buffer events, hardware errors, and minimum slack cycles available during interrupts.
+</AccordionTab>
+</Accordion>
+
+> [!TIP]
+> Keep your timing values (`t1Ns`, `t2Ns`, `t3Ns`) closely matched to your specific LED strip manufacturer specifications to minimize `cut` or `stale` frame events.

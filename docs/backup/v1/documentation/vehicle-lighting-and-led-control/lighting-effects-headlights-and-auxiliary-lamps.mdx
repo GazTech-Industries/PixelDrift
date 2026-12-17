@@ -1,0 +1,89 @@
+Manage the visual behavior of your vehicle using advanced lighting effects, smooth headlight fade transitions, dynamic turbo exhaust glows, and customizable hazard signals. 
+
+---
+
+## Headlight Transitions and Modes
+
+Headlights are designed to mimic real-world automotive lighting behaviors by smoothly fading between active running states and complete darkness.
+
+### Understanding Headlight Fade States
+When you turn your lights on or off, the system cycles through specific fade stages to create a natural lighting experience:
+
+| State | Description |
+| :--- | :--- |
+| **`HEADLIGHTS_OFF`** | Lamps are completely dark and ready to receive a power-on trigger. |
+| **`HEADLIGHTS_FADE_UP`** | Brightness gradually rises from 0 up to your target fade value. |
+| **`HEADLIGHTS_SETTLE`** | Brightness transitions smoothly from the target peak back down to your designated Running color. |
+| **`HEADLIGHTS_ON`** | Lamps operate steadily at your Running color brightness. |
+| **`HEADLIGHTS_FADE_OUT`** | Brightness dims progressively from the Running color back to off. |
+
+> [!TIP]
+> If you switch your headlights back on while they are currently fading out, the system will instantly interrupt the fade-out and jump straight back to the Running color mode.
+
+---
+
+## Throttle and Exhaust Effects
+
+The lighting system responds dynamically to driving inputs, simulating realistic turbocharger glows and throttle responses.
+
+### Turbo and Exhaust Simulation
+When your vehicle enters **Turbo** mode, the system calculates exhaust colors based on current throttle percentages and randomized patterns. 
+
+```cpp
+void serviceTurboMode(){
+    const CHSV exhaustColor = cfgColour(pixeldrift::COL_EXHAUST);
+    uint16_t randomValue = random(0, throttlePercent * exhaustColor.val);
+    uint8_t RandomValMap = map(randomValue, 0 , 100 * exhaustColor.val, 20, 255);
+    
+    // Applies dynamic color mapping to exhaust lamps
+    CHSV tempColor = CHSV(exhaustHue, exhaustSatMap, RandomValMap);
+    setLampsToColor(EXHAUST, tempColor);
+}
+```
+
+### Throttle Signal Lamps Reference
+The vehicle maps different driving states to specific lamp behaviors automatically:
+
+<Steps>
+<Step title="Driving">
+Resets turbo counters and prepares the vehicle for standard driving telemetry.
+</Step>
+<Step title="Turbo">
+Triggers dynamic exhaust lighting effects based on throttle pressure and randomized blue/orange hue shifts.
+</Step>
+<Step title="Braking">
+Switches all brake lights to their active function colors.
+</Step>
+<Step title="Reversing">
+Engages reverse lights to illuminate movement in the opposite direction.
+</Step>
+</Steps>
+
+---
+
+## Hazard Signals and Spectator Lights
+
+### Hazard Lamps
+Hazard signals override standard running colors when activated. Front and rear lamps flash independently using configured hazard colors (`COL_HAZARD_FRONT` and `COL_HAZARD_REAR`). 
+
+> [!NOTE]
+> Hazard timing is calculated from the exact moment hazards are toggled on, ensuring the very first flash cycle always starts in the "on" state.
+
+### Spectator Light Meters
+Spectator lights provide an external visual meter of your throttle and brake usage for observers. 
+- **Idle:** The entire LED bar shows a steady blue idle color.
+- **Throttle / Brakes:** LED bars fill dynamically depending on the intensity of your acceleration or braking.
+- **Turbo Flash:** When hitting high turbo thresholds, the entire bar flashes to indicate peak performance.
+
+---
+
+## Frequently Asked Questions
+
+<Accordion>
+<AccordionTab title="Why aren't my high beams responding?">
+High beams only activate when the main headlight fade sequence has completely settled into the `HEADLIGHTS_ON` state. This prevents high beams from interrupting smooth startup fade transitions.
+</AccordionTab>
+<AccordionTab title="How do spectator lights handle reverse states?">
+Spectator lights read throttle telemetry directly from your receiver. This means the meter will accurately display braking visuals even if the vehicle's internal state is currently set to reversing.
+</AccordionTab>
+</Accordion>

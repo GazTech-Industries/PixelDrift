@@ -1,0 +1,43 @@
+Managing your configuration profiles allows you to save, organize, and switch between your favorite device settings easily. This guide explains how profiles are stored, sorted, and managed on your device.
+
+## How Profiles Work
+
+Profiles save your customized configuration settings so you can switch between different setups effortlessly. When you save a profile, your device stores your preferences while keeping hardware-specific settings (like Wi-Fi credentials, page layout, power limits, and LED drivers) safely tied directly to the board.
+
+```flowchart TD
+    A[Start Profile Action] --> B{Action Type}
+    B -->|Save| C[Tidy Name and Check Storage]
+    B -->|Load| D[Locate Slot and Read File]
+    B -->|Delete| E[Remove File and Update History]
+    C --> F[Store in Available Slot]
+    D --> G[Apply Settings and Preserve Hardware Config]
+    E --> H[Free Storage Space]
+```
+
+## Managing Profiles
+
+You can perform various actions to keep your profiles organized. Here is a quick overview of what you can do:
+
+| Action | Description |
+|--------|-------------|
+| **Save** | Stores your current configuration under a custom profile name. |
+| **Load** | Restores a saved profile, applying its settings to your device. |
+| **Delete** | Permanently removes an unused profile to free up space. |
+| **Sort / Recent** | Tracks your most recently used profiles for quick access. |
+
+> [!TIP]
+> Profile names are automatically tidied up by removing extra spaces, and the system looks up names while ignoring letter casing to prevent accidental duplicates.
+
+## Common Questions
+
+<Accordion>
+<AccordionTab title="What happens to my Wi-Fi settings when I load a profile?">
+Your Wi-Fi configuration, display page settings, power limits, and LED driver selections remain untouched when you load a profile. These settings are tied to the physical board rather than individual configuration profiles.
+</AccordionTab>
+<AccordionTab title="Can I create an unlimited number of profiles?">
+No, storage space and slot availability are limited. If you reach the maximum number of saved profiles, you will need to delete an older profile before creating a new one.
+</AccordionTab>
+<AccordionTab title="How does the system determine my recent profiles?">
+The device tracks your activity in a recent list, putting the profile you used most recently at the very top for quick and convenient access.
+</AccordionTab>
+</Accordion>

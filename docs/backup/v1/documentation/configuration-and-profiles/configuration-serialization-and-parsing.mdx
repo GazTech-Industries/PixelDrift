@@ -1,0 +1,80 @@
+Exporting, importing, and parsing your vehicle configurations lets you easily back up your custom lighting profiles, share setups with friends, and manage board capabilities. This guide walks you through how configuration serialization works and how you can interact with your device settings.
+
+## Understanding Configuration Serialization
+
+Your device translates its internal settings into a clean, human-readable JSON format. This makes it easy to inspect, edit, and transfer your vehicle's lighting patterns, receiver calibration, and power limits without needing specialized software.
+
+<Card title="Configuration Profiles" icon="fa fa-cogs">
+Configuration data includes LED strip layouts, color slots, active lamp behaviors, radio control calibration, and Wi-Fi preferences.
+</Card>
+
+When you export your configuration, the system packages everything into a standardized structure. Here is an example of what a serialized configuration looks like:
+
+```json
+{
+  "v": 2,
+  "maxBrightness": 255,
+  "underglowMaxBrightness": 200,
+  "features": {
+    "turnSignals": true,
+    "fogLamps": false,
+    "neons": true,
+    "hazards": false
+  },
+  "timings": {
+    "hazardIdleMs": 500,
+    "turnBlinkMs": 300
+  },
+  "power": {
+    "limitMa": 2000,
+    "boardMa": 500
+  }
+}
+```
+
+## Exporting and Importing Configurations
+
+You can move your settings between devices or restore a saved backup whenever you need to. 
+
+<Steps>
+<Step title="Connect to your device">
+Open your browser and connect to your vehicle's control panel via its Wi-Fi network.
+</Step>
+<Step title="Navigate to settings">
+Go to the **Configuration** or **Backup** section in the main menu.
+</Step>
+<Step title="Export or import">
+Click **Export Configuration** to download your current settings file, or choose **Import** and upload a previously saved JSON file to apply it.
+</Step>
+</Steps>
+
+> [!TIP]
+> Always export a backup of your current configuration before trying out new lighting profiles or updating your firmware.
+
+## Board Capabilities and System Limits
+
+The system automatically describes its capabilities so the user interface knows what options are available on your specific hardware. This includes usable GPIO pins, PWM inputs, color slot counts, and power safety limits.
+
+| Parameter | Description |
+| :--- | :--- |
+| `maxLamps` | Maximum number of individual lamps supported by the system. |
+| `powerLimitMaxMa` | Maximum allowable power draw in milliamperes to protect your electronics. |
+| `maxProfiles` | Total number of custom configuration profiles you can save. |
+| `rcCalMinSpan` | Minimum calibration span required for reliable radio control stick input. |
+
+> [!WARNING]
+> Be careful when editing power limit parameters (`powerLimitMaxMa`) in exported JSON files. Setting these values higher than your hardware supports can damage your battery or power board.
+
+## Frequently Asked Questions
+
+<Accordion>
+<AccordionTab title="What happens if I load an older configuration file?">
+The parser is designed to handle older configuration formats gracefully. Missing fields or outdated settings will automatically fall back to sensible build defaults.
+</AccordionTab>
+<AccordionTab title="Can I edit my configuration file in a text editor?">
+Yes! Because configurations are stored in standard JSON format, you can open them in any text editor (like Notepad or VS Code) to tweak timings, brightness levels, or feature toggles manually before importing them back.
+</AccordionTab>
+<AccordionTab title="What if an imported effect name is unrecognized?">
+If an imported file contains an unknown underglow effect or color name due to a version mismatch, the system will safely default that specific setting to "off" rather than failing to load.
+</AccordionTab>
+</Accordion>

@@ -1,0 +1,116 @@
+The web server API powers communication between your device, configuration pages, and connected client interfaces. It provides an asynchronous handler system for managing configuration settings, live telemetry, and system controls via simple JSON requests.
+
+## Overview of API Endpoints
+
+The web server exposes a lightweight JSON API that allows you to read and modify settings, test hardware components, and monitor live telemetry.
+
+| Endpoint | Method | Description |
+|---|---|---|
+| `/api/config` | `GET`, `POST` | Read or update configuration settings. Missing keys preserve their current values. |
+| `/api/status` | `GET` | Retrieve current system uptime, heap memory, and Wi-Fi state. |
+| `/api/live` | `GET` | Stream live telemetry and status updates using Server-Sent Events (SSE). |
+| `/api/board` | `GET` | Inspect board LED pins, names, and hardware limits. |
+| `/api/profiles` | `GET`, `POST` | List, save, load, or delete user profiles. |
+| `/api/preview` | `POST` | Test lights, color slots, color order channels, and underglow effects. |
+| `/api/identify` | `POST` | Flash specific lamps or cycle through all connected lamps. |
+| `/config.json` | `GET` | Export the current configuration file for download. |
+
+---
+
+## Working with Configuration
+
+Settings are stored in `/config.json` on the LittleFS partition. You can interact with these settings programmatically using the configuration endpoints.
+
+### Reading Configuration
+
+To retrieve the current configuration state, send a `GET` request to `/api/config`. The server responds with a complete JSON document representing the active settings.
+
+```bash
+curl -X GET http://<device-ip>/api/config
+```
+
+### Updating Configuration
+
+To update settings, send a `POST` request to `/api/config` with a JSON payload containing the fields you want to change. You only need to include the keys you wish to modify—any omitted keys keep their existing values.
+
+```bash
+curl -X POST http://<device-ip>/api/config 
+  -H "Content-Type: application/json" 
+  -d '{"maxBrightness": 200, "underglowMaxBrightness": 150}'
+```
+
+<Note>
+  When updating Wi-Fi passwords, supplying the masked password string leaves the existing password unchanged.
+</Note>
+
+---
+
+## Streaming Real-Time Telemetry
+
+The `/api/live` endpoint streams real-time status readings using **Server-Sent Events (SSE)**. This allows web interfaces to receive updates roughly 10 times a second without repeatedly polling the server.
+
+```mermaid
+sequenceDiagram
+    participant Client as Web Browser / Client
+    participant Server as Web Server (/api/live)
+    
+    Client->>Server: GET /api/live (EventSource connection)
+    loop ~10 times per second
+        Server-->>Client: Event: status (JSON payload)
+    end
+    Note over Client,Server: Stale connections with full queues are automatically dropped after timeout.
+```
+
+If a client walks out of range or closes unexpectedly without terminating the connection, its message queue will fill up. The server automatically drops unresponsive listeners after `LIVE_STUCK_MS` to keep memory usage stable and ensure active clients continue to receive uninterrupted updates.
+
+---
+
+## Testing and Previewing Hardware
+
+You can trigger hardware diagnostics and visual previews remotely using the control endpoints.
+
+<Steps>
+  <Step title="Preview Underglow or Lighting">
+    Send a `POST` request to `/api/preview` to test lights or effects instantly.
+    ```json
+    {
+      "lights": true,
+      "colour": "red",
+      "underglow": "pulse"
+    }
+    ```
+  </Step>
+  <Step title="Identify Lamps">
+    Use `/api/identify` to flash a specific lamp or cycle through all connected lamps on the strip so you can verify physical wiring.
+    ```json
+    {
+      "lamp": 0
+    }
+    ```
+  </Step>
+</Steps>
+
+---
+
+## Frequently Asked Questions
+
+<Accordion>
+  <AccordionTab title="How do I know if my configuration changes require a reboot?" >
+
+    The response returned by `/api/config` and profile modification endpoints includes a `reboot` boolean field (`true` or `false`). If it returns `true`, you will need to restart the device for the changes to take full effect.
+
+  </AccordionTab>
+
+  <AccordionTab title="What happens if config.json becomes corrupted?" >
+
+    If the system encounters an unreadable configuration file during boot, it automatically renames the damaged file to `/config.bad.json` and generates a fresh configuration file using factory defaults.
+
+  </AccordionTab>
+
+  <AccordionTab title="How are exported profile filenames generated?" >
+
+    Exported configuration files are automatically named using the active profile—for example, `pixeldrift-my-profile.json`. Special characters and spaces are replaced with hyphens to ensure compatibility across different operating systems.
+
+  </AccordionTab>
+
+</Accordion>

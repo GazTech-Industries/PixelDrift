@@ -1,0 +1,75 @@
+The web dashboard provides a centralized interface for monitoring your device's real-time telemetry, power consumption, driver performance, and radio control (RC) channel metrics. You can access these live diagnostics through the built-in telemetry API.
+
+## Overview of the Telemetry API
+
+The dashboard continually polls the device status endpoint to present a live view of your system. Below is an overview of the key telemetry groups available through the API.
+
+| Telemetry Group | Description | Key Metrics Included |
+|-----------------|-------------|----------------------|
+| **System Status** | General device metadata and firmware info. | Firmware version, build date, boot ID, board model, and operating mode. |
+| **Power Telemetry** | Current draw and energy distribution across components. | Total milliamps (`ma`), requested milliamps (`wantMa`), safety limits, and individual component draws. |
+| **Driver Statistics** | LED driver performance and hardware timing health. | Frame counts, dropped or stale frames, errors, resets, and timing slack in microseconds. |
+| **RC Channels** | Radio control link status and input channel readings. | Protocol name, signal status, steering angle, throttle percentage, and auxiliary channel values. |
+
+## Accessing System Status
+
+To inspect your device's live status programmatically or integrate it into external monitoring tools, you can query the system status endpoint.
+
+<Steps>
+<Step title="Connect to the device network">
+Ensure your computer or mobile device is connected to the same local network or Wi-Fi access point as your device.
+</Step>
+<Step title="Send a request to the status endpoint">
+Send an HTTP `GET` request to `/api/status` using your preferred tool or browser.
+</Step>
+<Step title="Review the JSON response">
+The endpoint returns a comprehensive JSON object detailing the current system state, LED hex strings, power consumption, and RC configurations.
+</Step>
+</Steps>
+
+```json
+{
+  "version": "1.4.0",
+  "buildDate": "12.05.2026",
+  "boot": 4,
+  "board": "XIAO ESP32S3",
+  "configFromSource": false,
+  "mode": "running",
+  "power": {
+    "ma": 1250,
+    "wantMa": 1500,
+    "limitMa": 3000,
+    "carPct": 100,
+    "extraPct": 100
+  }
+}
+```
+
+> [!TIP]
+> The `boot` identifier changes every time the device restarts, making it easy for your scripts or the web interface to detect unexpected reboots.
+
+## Monitoring Power and LED Limits
+
+The power telemetry system tracks your estimated current draw in real-time. If the estimated milliamps (`wantMa`) exceed your configured safety threshold (`limitMa`), the system dynamically scales back brightness to protect your hardware and power supply.
+
+- **`ma`**: The actual estimated current draw for the current frame.
+- **`wantMa`**: The desired current draw if no brightness limits were applied.
+- **`limitMa`**: The maximum allowed current configured on the device.
+
+> [!WARNING]
+> Running sustained high-current workloads without a properly configured power limit can cause voltage drops or trigger hardware thermal protections.
+
+## Advanced Configuration & Troubleshooting
+
+<Accordion>
+<AccordionTab title="What should I do if the RC signal is lost?">
+When the RC signal drops, the telemetry API populates the `lostWhy` field with the specific failure reason. Check your receiver wiring, protocol settings, and transmitter power if you experience frequent disconnects.
+</AccordionTab>
+<AccordionTab title="How do I verify LED driver health?">
+Look at the `ledDriver` object in the status payload. If you see increasing values in `stale` or `errors`, your LED update loop may be running into timing bottlenecks.
+</AccordionTab>
+</Accordion>
+
+<Card title="Dashboard Guide" icon="pi pi-desktop" href="/docs/web-interface">
+Learn how to navigate the web dashboard and configure device settings visually.
+</Card>

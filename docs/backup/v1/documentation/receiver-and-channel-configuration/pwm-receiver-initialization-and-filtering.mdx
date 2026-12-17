@@ -1,0 +1,77 @@
+When using a traditional PWM (Pulse Width Modulation) receiver, your car requires precise hardware initialization, reliable signal filtering, and automatic neutral calibration. This guide covers how these systems work together to ensure responsive and smooth control.
+
+## Hardware Initialization and Pin Safety
+
+When you configure your system to use a PWM receiver, the software initializes the designated input pins using dedicated pulse-measurement capture (such as MCPWM on ESP32-S3 or GPIO interrupts on C3). 
+
+To prevent erratic behavior or stray signals from unplugged wires floating midway, the receiver startup sequence explicitly disables internal pull-ups and enables pull-downs on all input pins:
+
+```cpp
+void PwmRC_init(){
+    Pwm_rx.Begin(RC_INPUT_PINS, NUM_PWM_INPUTS);
+    
+    // Ensure unplugged wires don't float and register false pulses
+    for (uint8_t pin : RC_INPUT_PINS){
+        gpio_pullup_dis(gpio_num_t(pin));
+        gpio_pulldown_en(gpio_num_t(pin));
+    }
+    Terminal.printf("PWM receiver inputs: %s\n", Pwm_rx.method());
+}
+```
+
+> [!NOTE]
+> PWM receiver pins are only initialized at startup when selected in your configuration file (`config.json`), as keeping them active claims those specific hardware pins.
+
+## Signal Filtering with Median Windows
+
+PWM signals are susceptible to occasional electrical noise or stray micro-glitches. To keep your steering and throttle smooth, the receiver uses a rolling 3-pulse median filter. 
+
+Instead of reacting instantly to an isolated spike, the system evaluates the last three captured pulse widths and throws out outliers:
+
+```cpp
+static uint16_t median3(uint16_t a, uint16_t b, uint16_t c){
+    if (a > b){ const uint16_t t = a; a = b; b = t; }
+    if (b > c){ b = c; }
+    return a > b ? a : b;
+}
+```
+
+<Card title="Signal Stability" icon="pi pi-shield">
+The median filter effectively eliminates single-frame jitter without introducing noticeable input lag.
+</Card>
+
+## Neutral Calibration
+
+Just like an Electronic Speed Controller (ESC), your car automatically learns the resting neutral position for throttle and steering during the first few moments after power-up.
+
+### How Neutral Learning Works
+
+1. **Power-On Sampling:** Over the first 25 pulses (roughly half a second at 50 Hz), the receiver averages the incoming pulse widths.
+2. **Safety Validation:** If the average falls within an acceptable window (within 100 microseconds of the standard 1500 µs neutral point), it is safely stored as the new neutral.
+3. **Stick-Held Protection:** If a stick is held off-center during power-up, the system rejects the abnormal reading and safely defaults to 1500 µs to prevent sudden uncommanded movement.
+
+<Steps>
+<Step title="Let go of sticks">
+Power on your vehicle while keeping your transmitter sticks completely centered.
+</Step>
+<Step title="Wait for calibration">
+Allow about half a second (25 pulses) for the receiver to automatically learn the resting neutral position.
+</Step>
+<Step title="Remeasure if needed">
+If you update your PWM ranges in the web interface later, make sure your sticks are released so the system can cleanly re-calibrate the center point.
+</Step>
+</Steps>
+
+## Input Channels Overview
+
+The PWM receiver handles up to four core input channels, mapping them directly to car movement and auxiliary controls:
+
+| Input Channel | Function | Description |
+|---------------|----------|-------------|
+| `PWM_THROTTLE` | Speed & Direction | Measured via pulse width; converted to -100% to 100% throw relative to neutral. |
+| `PWM_STEERING` | Directional Control | Calibrated left-to-right travel mapped against neutral center. |
+| `PWM_AUX1` | Auxiliary Switch / Knob | Controls secondary functions like lights or underglow effects. |
+| `PWM_AUX2` | Auxiliary Switch / Knob | Additional auxiliary input with pull-down protection. |
+
+> [!TIP]
+> If your vehicle behaves in reverse relative to your transmitter inputs, you can toggle the channel reversal settings inside your configuration without needing to rewire your hardware.

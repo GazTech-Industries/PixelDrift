@@ -1,0 +1,82 @@
+When you need to troubleshoot connection issues with your car's web interface or perform manual software updates, the command-line diagnostic tools make the process quick and reliable. These built-in utilities help you monitor performance and install updates directly from your computer.
+
+<Note>
+  All diagnostic and update scripts run using Python's standard library, meaning you don't need to install any extra packages or third-party dependencies.
+</Note>
+
+## Monitoring Web Interface Latency
+
+If you notice the car's settings page lagging or hanging on your phone, you can use the `web_check.py` utility to test the connection quality from your laptop. This tool simulates the activity of the web interface by listening to live telemetry streams and polling status endpoints.
+
+<Steps>
+  <Step title="Connect to the car's Wi-Fi">
+    Join your computer to the Wi-Fi network broadcasted by your car.
+  </Step>
+  <Step title="Run the check script">
+    Open your terminal and run the diagnostic script. By default, it tests the standard address `192.168.4.1` for 120 seconds:
+    ```bash
+    python tools/web_check.py
+    ```
+  </Step>
+  <Step title="Review the results">
+    The utility will report any failed or slow requests, along with the longest gap in the data stream. If the test runs smoothly while your phone struggles, you can confirm the issue lies between your phone and the car, rather than within the car itself.
+  </Step>
+</Steps>
+### Customizing the Check
+
+You can adjust how long the test runs or specify a different host address using command-line arguments:
+
+```bash
+python tools/web_check.py --seconds 600 --host 192.168.4.1
+```
+
+| Argument | Description | Default |
+|---|---|---|
+| `--host` | The IP address of the car's access point | `192.168.4.1` |
+| `--seconds` | Duration of the diagnostic test in seconds | `120` |
+
+<Tip>
+  If the script reports zero failures, your connection is stable and any browsing issues are likely temporary Wi-Fi interference on your mobile device.
+</Tip>
+
+---
+
+## Performing Over-The-Air (OTA) Updates
+
+If your car's firmware needs an update and the web settings page encounters an error (common on versions 1.0.0 through 1.4.0 due to a built-in file validation bug), you can upload the update package directly using `ota_upload.py`.
+
+<Steps>
+  <Step title="Download the firmware file">
+    Ensure you have downloaded the correct application firmware (`firmware.bin`) for your specific board. Do not use the factory USB flashing file (`firmware-factory.bin`).
+  </Step>
+  <Step title="Connect to the car's Wi-Fi">
+    Join your laptop to the car's wireless network so it can communicate with the local server.
+  </Step>
+  <Step title="Execute the upload script">
+    Run the update script in your terminal, passing the path to your downloaded firmware file:
+    ```bash
+    python tools/ota_upload.py firmware/esp32s3_supermini/pixeldrift-esp32s3_supermini-v1.4.1.bin
+    ```
+  </Step>
+  <Step title="Wait for completion">
+    The script will verify the file compatibility, send the update to the car (which takes about a minute), and trigger an automatic reboot. Rejoin the car's Wi-Fi network after a few seconds.
+  </Step>
+</Steps>
+<Warning>
+  Always make sure to select `firmware.bin` and not `firmware-factory.bin`. The factory binary is intended exclusively for wired USB flashing and will be rejected by the OTA update utility.
+</Warning>
+
+<Accordion>
+  <AccordionTab title="What should I do if the upload fails?" >
+
+    If the upload is interrupted, the car safely keeps its existing firmware. Verify that you are connected to the correct Wi-Fi network, check that the firmware matches your car's board model, and try running the command again.
+
+  </AccordionTab>
+
+  <AccordionTab title="Are my settings saved during an OTA update?" >
+
+    Yes! OTA updates write the new firmware to the car's alternate storage slot while keeping all of your personal settings and configuration profiles intact.
+
+  </AccordionTab>
+
+</Accordion>

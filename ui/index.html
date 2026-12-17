@@ -1,0 +1,2695 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#f3f4f5">
+<title>PixelDrift</title>
+<!-- Home screen app: "Add to Home Screen" gives a PixelDrift icon that opens full screen.
+     No service worker (that needs https), so it still needs the car's Wi-Fi to open. -->
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48">
+<link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="PixelDrift">
+<style>
+:root{--bg:#f3f4f5;--card:#fff;--line:#e3e5e8;--edge:#c9ccd1;--text:#16181b;--dim:#5b6168;--accent:#c8281c;--accent-bg:#fdeceb;--accent-text:#a3200f;--track:#eceef0;--dark:#1a1c20;--carbg:#4b5159;--font:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html{-webkit-text-size-adjust:100%;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.4 var(--font)}
+/* The banner at the top: PixelDrift logo with the end of the Wi-Fi name, the car's name where the
+   logo's tagline was, and the mode and save state on the right */
+header{max-width:560px;margin:auto;padding:16px 16px 12px}
+.banner{display:flex;align-items:center;gap:10px;padding:12px 10px 12px 12px;background:#121418;border:1px solid #2e323b;border-radius:16px}
+.brand{flex:1;min-width:0;max-width:330px}
+h1{margin:0;line-height:0}
+.logo{display:block;width:100%;height:auto}
+.carname{margin:4px 0 0 14.64%;color:#b9bdc3;font:italic 600 15px/1.2 var(--font);letter-spacing:.1em;text-transform:uppercase;overflow-wrap:anywhere}
+.modes{flex:none;display:flex;flex-direction:column;justify-content:center;gap:6px;min-height:60px}
+.banner .pill{padding:5px 10px;font-size:12px;background:rgba(255,77,61,.16);color:#ff8a7f}
+.banner .pill i{background:#ff4d3d}
+.banner .pill.grey{background:rgba(255,255,255,.08);color:#a9adb4}
+.banner .pill.grey i{background:#8a9099}
+.banner .pill.saved{background:rgba(31,203,106,.16);color:#5fe39a}
+.banner .pill.saved i{background:#1fcb6a}
+.banner .pill.saving{background:rgba(255,159,26,.18);color:#ffb54d}
+.banner .pill.saving i{background:#ff9f1a}
+h2{margin:0;font-size:15px;font-weight:600}
+h3{margin:6px 0 0;font-size:13px;font-weight:600}
+p{margin:0}
+.sub,.hint{font-size:13px;color:var(--dim)}
+.ssidrow{display:flex;align-items:center;gap:4px}.ssidrow span{font-size:16px;color:var(--text);white-space:nowrap}.ssidrow input[type=text]{width:7.5em;flex:none}
+.pill{display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border-radius:999px;background:var(--accent-bg);color:var(--accent-text);font-size:13px;font-weight:600;white-space:nowrap}
+.pill i{width:8px;height:8px;border-radius:50%;background:var(--accent)}
+.pill.grey{background:var(--track);color:var(--dim)}
+.pill.grey i{background:var(--dim)}
+main,#notes,#bye{max-width:560px;margin:auto;padding:0 16px}
+main{padding-bottom:96px}
+#notes{display:flex;flex-direction:column;gap:8px}
+#notes:not(:empty){margin-bottom:12px}
+.tab{display:flex;flex-direction:column;gap:12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px 16px;display:flex;flex-direction:column;gap:10px}
+.head{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.note{background:#fff7e0;border:1px solid #f0d98a;border-radius:12px;padding:10px 12px;font-size:14px;display:flex;flex-direction:column;gap:8px}
+.note.bad{background:var(--accent-bg);border-color:#e9b4ae;color:var(--accent-text)}
+.note.good{background:#e8f5e9;border-color:#a5d6a7;color:#1b5e20}
+button,select,input,textarea{font:inherit;color:inherit}
+.btn{appearance:none;-webkit-appearance:none;display:flex;align-items:center;justify-content:center;min-height:48px;padding:0 16px;border-radius:12px;border:1px solid var(--edge);background:#fff;color:var(--text);font:600 15px var(--font);text-decoration:none;text-align:center;cursor:pointer}
+.btn.small{min-height:40px;font-weight:500;font-size:14px;border-radius:10px;padding:0 12px}
+.btn.primary{background:var(--text);border-color:var(--text);color:#fff}
+.btn.danger{color:var(--accent-text);border-color:#e9b4ae}
+.btn.dashed{border-style:dashed;border-color:#a9adb4;background:transparent}
+.btn:disabled{opacity:.45;cursor:default}
+.row{display:flex;gap:8px}
+.profrow{display:flex;align-items:center;gap:8px;min-height:44px}
+.profrow>span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:15px}
+.profrow>span small{color:var(--dim);font-size:13px}
+.profrow>.btn{flex:none}
+.rgbpick .btn{gap:8px}
+.rgbpick .btn i{width:16px;height:16px;border-radius:50%}
+.row>*{flex:1}
+.stack{display:flex;flex-direction:column;gap:8px}
+.done-top{margin-bottom:12px}
+.field{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--dim);min-width:0}
+.field b{color:var(--text);font-weight:600;font-variant-numeric:tabular-nums}
+select,input[type=text],input[type=password],input[type=number]{-webkit-appearance:none;appearance:none;height:44px;width:100%;min-width:0;border:1px solid var(--edge);border-radius:10px;padding:0 10px;background:#fff;color:var(--text);font:16px var(--font)}
+select{background:#fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%235b6168' stroke-width='2'/%3E%3C/svg%3E") no-repeat right 10px center;padding-right:28px}
+input:disabled,select:disabled{background-color:var(--track);color:var(--dim)}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.auxsel{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:10px}
+#features{display:flex;flex-direction:column;gap:6px}
+.switchrow{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:44px;color:var(--text);font-size:15px}
+.switchrow small{display:block;font-size:12px;color:var(--dim)}
+input.sw{-webkit-appearance:none;appearance:none;flex:none;width:46px;height:28px;margin:0;border-radius:14px;background:var(--edge);position:relative;transition:background .15s;cursor:pointer}
+input.sw::after{content:"";position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:#fff;transition:left .15s;box-shadow:0 1px 2px #0003}
+input.sw:checked{background:var(--text)}
+input.sw:checked::after{left:21px}
+/* Sliders only move when their knob is dragged sideways: a finger landing on the track while
+   scrolling does nothing, and an up / down swipe on the knob scrolls the page */
+input[type=range]{-webkit-appearance:none;appearance:none;flex:1;width:100%;min-width:0;height:36px;margin:0;background:transparent;--trk:var(--track);pointer-events:none;touch-action:pan-y}
+input[type=range]::-webkit-slider-runnable-track{height:10px;border-radius:5px;background:var(--trk)}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:32px;height:32px;margin-top:-11px;border-radius:50%;background:#fff;border:2px solid var(--text);box-shadow:0 1px 3px #0003;pointer-events:auto;cursor:grab}
+input[type=range]::-moz-range-track{height:10px;border-radius:5px;background:var(--trk)}
+input[type=range]::-moz-range-thumb{width:28px;height:28px;border-radius:50%;background:#fff;border:2px solid var(--text);pointer-events:auto;cursor:grab}
+.slider{display:flex;align-items:center;gap:8px}
+.step{flex:none;width:36px;height:36px;padding:0;border:1px solid var(--edge);border-radius:10px;background:#fff;font:600 18px/1 var(--font);color:var(--text);cursor:pointer}
+.dark{background:var(--carbg);border-radius:16px;padding:14px 12px 10px;display:flex;flex-direction:column;gap:12px;color:#e6e8eb;font-size:13px}
+.strip{display:flex;flex-wrap:wrap;gap:7px;align-items:center}
+.strip hr{width:1px;height:22px;margin:0 3px;border:0;background:#8a9099}
+.dot{width:28px;height:28px;padding:0;border-radius:50%;border:1.5px solid #c4c8cf;background:#363a41;cursor:pointer}
+.dot.ghost{background:transparent;border-style:dashed}
+.dot.on{outline:2px solid #fff;outline-offset:2px}
+.carview{display:flex;justify-content:center}
+.carview svg{display:block;width:100%;max-width:210px;height:auto}
+.carview.place{background:var(--carbg);border-radius:12px;padding:10px}
+.carview.place svg{max-width:190px;cursor:crosshair}
+.lampdot{stroke:#16181b;stroke-width:1.2;cursor:pointer}
+.lampdot.off{fill:#363a41;stroke:#c4c8cf;stroke-width:1.5}
+.lampdot.ghost{fill:none;stroke:#c4c8cf;stroke-dasharray:2 2}
+.lampdot.on{stroke:#fff;stroke-width:2.5}
+.halo{pointer-events:none;opacity:.45}
+#tray{font-size:12px}
+.counts{display:flex;justify-content:space-between;gap:8px}
+.specbar{display:flex;align-items:center;gap:5px;font-size:12px}
+.specbar i{width:16px;height:10px;border-radius:2px;background:#363a41}
+.chips{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.chips span{padding:6px 8px;border-radius:999px;background:#fff;border:1px solid var(--line);font-size:13px;font-weight:500;
+  text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chips span.on{background:var(--accent-bg);border-color:#f3c5c0;color:var(--accent-text)}
+.chips span.wide{grid-column:1/-1}
+.chips span.blank{visibility:hidden}
+.power{display:flex;flex-direction:column;gap:6px}
+.power .barrow{grid-template-columns:52px minmax(0,1fr) 92px}
+.power .track b.over{background:var(--accent)}
+.power p{margin:0;font-size:13px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.power p.on{color:var(--accent-text);font-weight:500}
+.power{cursor:pointer;-webkit-tap-highlight-color:transparent}
+.power p{display:flex;justify-content:space-between;gap:8px}
+.power p>span:first-child{overflow:hidden;text-overflow:ellipsis}
+.power .more{flex:none;color:var(--dim);font-weight:400}
+.parts{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;font-size:13px;padding:8px 12px;
+  border:1px solid var(--line);border-radius:10px;background:#fff}
+.parts span:nth-child(odd){color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.parts span:nth-child(even){text-align:right;font-variant-numeric:tabular-nums}
+.parts b{font-weight:600}
+.hazpick{display:flex;flex-direction:column;gap:8px;padding:0 0 6px}
+.hazpick>span{font-size:13px;color:var(--dim)}
+.hazpick .row>.btn{min-height:40px;padding:0 8px;font-size:14px;font-weight:500}
+.hazpick .row>.btn[aria-pressed=true]{background:var(--text);border-color:var(--text);color:#fff}
+.bars{display:flex;flex-direction:column;gap:10px}
+.barrow{display:grid;grid-template-columns:104px minmax(0,1fr) 72px;align-items:center;gap:10px;font-size:13px}
+.barrow>span:first-child{color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.barrow>span:last-child{text-align:right;font-variant-numeric:tabular-nums}
+.track{position:relative;height:8px;border-radius:4px;background:var(--track)}
+.track b{position:absolute;top:0;bottom:0;border-radius:4px;background:var(--text)}
+.track b.band{background:#b9bdc3}
+.track i{position:absolute;top:-4px;width:4px;height:16px;margin-left:-2px;border-radius:2px;background:var(--accent)}
+.group{font-size:12px;font-weight:600;color:var(--dim);text-transform:uppercase;letter-spacing:.04em;margin:8px 4px 0}
+.lamps{display:flex;flex-direction:column;gap:6px}
+.lamp{background:#fff;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.lamp.open{border-color:var(--text)}
+.lamphead{display:grid;grid-template-columns:28px minmax(0,1fr) 44px;align-items:center;gap:8px;padding:0 4px 0 12px;min-height:52px}
+.lamphead .n{font-size:13px;color:var(--dim);font-variant-numeric:tabular-nums}
+.pick{display:flex;align-items:center;gap:10px;min-height:48px;min-width:0;padding:0;border:0;background:none;text-align:left;font-weight:500;cursor:pointer}
+.pair{display:flex;flex:none}
+.pair span{width:18px;height:18px;border-radius:50%;border:1px solid var(--edge)}
+.pair span+span{margin-left:-6px}
+.names{display:flex;flex-direction:column;min-width:0}
+.names span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.names span+span{font-size:12px;color:var(--dim);font-weight:400}
+.bulb{width:44px;height:44px;padding:0;border:0;border-radius:10px;background:none;color:#4a4f56;display:grid;place-items:center;cursor:pointer}
+.bulb.on{background:var(--accent-bg);color:var(--accent)}
+.bulb:disabled{opacity:.3}
+.ico{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.lampbody{display:flex;flex-direction:column;gap:12px;padding:12px;border-top:1px solid var(--track)}
+.tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.tile{display:flex;flex-direction:column;align-items:center;gap:6px;padding:10px 6px 8px;border:1px solid var(--line);border-radius:10px;font-size:13px}
+.tile>span{width:28px;height:28px;border-radius:50%;border:1px solid var(--edge)}
+.tile select{height:36px;font-size:13px;padding:0 22px 0 6px;background-position:right 6px center}
+.tile small{font-size:11px;line-height:1.2;color:var(--dim);text-align:center}
+.tile.unused>span{opacity:.45}
+.statuslist{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px;font-size:13px}
+.statuslist li{display:flex;align-items:center;gap:8px;padding:4px 6px;border-radius:8px;border:1px solid transparent}
+.statuslist li>span{flex:none;width:14px;height:14px;border-radius:50%;border:1px solid var(--edge)}
+.statuslist li small{color:var(--dim)}
+.statuslist li.now{border-color:var(--line);font-weight:600}
+.preview{display:flex;align-items:center;gap:14px}
+.preview>span{width:64px;height:64px;flex:none;border-radius:50%;border:1px solid var(--edge)}
+.cgrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.ctile{display:flex;flex-direction:column;align-items:center;gap:6px;padding:10px 2px;border:1px solid var(--line);border-radius:12px;background:#fff;font:500 12px/1.2 var(--font);text-align:center;cursor:pointer}
+.ctile.sel{border-color:var(--text);box-shadow:inset 0 0 0 1px var(--text)}
+.ctile span{width:30px;height:30px;border-radius:50%;border:1px solid var(--edge)}
+.ugpos{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:6px 10px}
+.ugpos>span{font-size:13px;color:var(--dim);padding:2px 8px;border-radius:999px;white-space:nowrap}
+.ugpos>span.on{background:var(--accent-bg);color:var(--accent-text);font-weight:600}
+.cgrid.three{grid-template-columns:repeat(3,minmax(0,1fr))}
+textarea{width:100%;height:320px;border:1px solid var(--edge);border-radius:10px;padding:8px;background:#fff;font:12px/1.35 ui-monospace,Menlo,Consolas,monospace}
+summary{cursor:pointer;font-weight:500;min-height:32px}
+details[open] summary{margin-bottom:8px}
+nav{position:fixed;left:0;right:0;bottom:0;z-index:5;height:calc(68px + env(safe-area-inset-bottom));padding-bottom:env(safe-area-inset-bottom);display:grid;grid-template-columns:repeat(5,minmax(0,1fr));background:#fff;border-top:1px solid var(--line)}
+nav a{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;text-decoration:none;color:var(--dim);font-size:12px;font-weight:500}
+nav a[aria-current]{color:var(--accent);font-weight:600}
+nav .ico{width:22px;height:22px}
+#toast{position:fixed;left:50%;bottom:calc(84px + env(safe-area-inset-bottom));z-index:6;transform:translateX(-50%);max-width:90vw;padding:8px 14px;border-radius:999px;background:var(--text);color:#fff;font-size:13px;opacity:0;transition:opacity .2s;pointer-events:none}
+#toast.show{opacity:1}
+#otaPop{position:fixed;inset:0;z-index:20;display:flex;align-items:center;justify-content:center;padding:24px;background:rgba(22,24,27,.55)}
+#otaPop>div{width:100%;max-width:340px;background:#fff;border-radius:16px;padding:22px 20px 18px;display:flex;flex-direction:column;gap:16px;text-align:center;box-shadow:0 10px 40px rgba(0,0,0,.25)}
+#otaPop h2{margin:0;font-size:20px}
+#otaPop p{margin:0;font-size:15px;line-height:1.4}
+#otaPop.bad h2{color:#b3261e}
+#otaPop.good h2{color:#1b5e20}
+#otaPop .btn{width:100%}
+#toast.bad{background:var(--accent)}
+body.finished main,body.finished nav,body.finished #notes{display:none}
+/* Setup > This page > Menu bar: Top (config.json "page": {"menu": "top"}) */
+body.menutop{padding-top:calc(68px + env(safe-area-inset-top))}
+body.menutop.finished{padding-top:0}
+body.menutop nav{top:0;bottom:auto;height:calc(68px + env(safe-area-inset-top));padding-top:env(safe-area-inset-top);padding-bottom:0;border-top:0;border-bottom:1px solid var(--line)}
+body.menutop main{padding-bottom:calc(32px + env(safe-area-inset-bottom))}
+body.menutop #toast{bottom:calc(24px + env(safe-area-inset-bottom))}
+#bye{padding-top:24px}
+</style>
+</head>
+<body>
+<header><div class="banner">
+  <div class="brand">
+    <!-- The PixelDrift logo (pixeldrift-logo.svg from the brand files, without its badge and tagline),
+         with room after "Drift" for the end of the Wi-Fi name in the same blue letters (#sfx, drawn by showSsid()) -->
+    <h1><svg class="logo" id="logo" xmlns="http://www.w3.org/2000/svg" viewBox="18 17 476.4 42" overflow="visible" role="img" aria-label="PixelDrift"><style>.pd g{fill:#e3e3e3}.pd .b0{animation:pdk0 5.04s linear infinite}@keyframes pdk0{0%{fill:#00ad14}0.001%{fill:#00ad14}2.381%{fill:#00ad14}32.143%{fill:#e3e3e3}100%{fill:#e3e3e3}}.pd .b1{animation:pdk1 5.04s linear infinite}@keyframes pdk1{0%{fill:#e3e3e3}1.233%{fill:#e3e3e3}1.252%{fill:#00ad14}3.633%{fill:#00ad14}33.395%{fill:#e3e3e3}100%{fill:#e3e3e3}}.pd .b2{animation:pdk2 5.04s linear infinite}@keyframes pdk2{0%{fill:#e3e3e3}2.485%{fill:#e3e3e3}2.505%{fill:#00ad14}4.886%{fill:#00ad14}34.648%{fill:#e3e3e3}100%{fill:#e3e3e3}}.pd .b3{animation:pdk3 5.04s linear infinite}@keyframes pdk3{0%{fill:#e3e3e3}3.738%{fill:#e3e3e3}3.757%{fill:#00ad14}6.138%{fill:#00ad14}35.9%{fill:#e3e3e3}100%{fill:#e3e3e3}}.pd .b4{animation:pdk4 5.04s linear infinite}@keyframes pdk4{0%{fill:#e3e3e3}4.99%{fill:#e3e3e3}5.01%{fill:#00ad14}7.391%{fill:#00ad14}37.153%{fill:#e3e3e3}100%{fill:#e3e3e3}}.pd .b5{animation:pdk5 5.04s linear infinite}@keyframes pdk5{0%{fill:#e3e3e3}6.243%{fill:#e3e3e3}6.262%{fill:#00ad14}8.643%{fill:#00ad14}38.405%{fill:#e3e3e3}100%{fill:#e3e3e3}}.pd .b6{animation:pdk6 5.04s linear infinite}@keyframes pdk6{0%{fill:#e3e3e3}7.495%{fill:#e3e3e3}7.515%{fill:#00ad14}9.896%{fill:#00ad14}39.658%{fill:#e3e3e3}100%{fill:#e3e3e3}}.pd .b7{animation:pdk7 5.04s linear infinite}@keyframes pdk7{0%{fill:#e3e3e3}8.748%{fill:#e3e3e3}8.767%{fill:#00ad14}11.148%{fill:#00ad14}40.91%{fill:#e3e3e3}100%{fill:#e3e3e3}}.pd .b8{animation:pdk8 5.04s linear infinite}@keyframes pdk8{0%{fill:#e3e3e3}10%{fill:#e3e3e3}10.02%{fill:#00ad14}12.401%{fill:#00ad14}42.163%{fill:#e3e3e3}100%{fill:#e3e3e3}}.pd .b9{animation:pdk9 5.04s linear infinite}@keyframes pdk9{0%{fill:#e3e3e3}11.252%{fill:#e3e3e3}11.272%{fill:#00ad14}13.653%{fill:#00ad14}43.415%{fill:#e3e3e3}100%{fill:#e3e3e3}}.pd .b10{animation:pdk10 5.04s linear infinite}@keyframes pdk10{0%{fill:#e3e3e3}12.505%{fill:#e3e3e3}12.525%{fill:#00ad14}14.906%{fill:#00ad14}44.668%{fill:#e3e3e3}100%{fill:#e3e3e3}}.pd .b11{animation:pdk11 5.04s linear infinite}@keyframes pdk11{0%{fill:#e3e3e3}13.757%{fill:#e3e3e3}13.777%{fill:#00ad14}16.158%{fill:#00ad14}45.92%{fill:#e3e3e3}100%{fill:#e3e3e3}}.pd .b12{animation:pdk12 5.04s linear infinite}@keyframes pdk12{0%{fill:#e3e3e3}15.01%{fill:#e3e3e3}15.03%{fill:#00ad14}17.411%{fill:#00ad14}47.173%{fill:#e3e3e3}100%{fill:#e3e3e3}}.pd .b13{animation:pdk13 5.04s linear infinite}@keyframes pdk13{0%{fill:#e3e3e3}16.262%{fill:#e3e3e3}16.282%{fill:#00ad14}18.663%{fill:#00ad14}48.425%{fill:#e3e3e3}100%{fill:#e3e3e3}}.pd .b14{animation:pdk14 5.04s linear infinite}@keyframes pdk14{0%{fill:#e3e3e3}17.515%{fill:#e3e3e3}17.535%{fill:#00ad14}19.916%{fill:#00ad14}49.678%{fill:#e3e3e3}100%{fill:#e3e3e3}}.pd .b15{animation:pdk15 5.04s linear infinite}@keyframes pdk15{0%{fill:#e3e3e3}18.767%{fill:#e3e3e3}18.787%{fill:#00ad14}21.168%{fill:#00ad14}50.93%{fill:#e3e3e3}100%{fill:#e3e3e3}}.pd .b16{animation:pdk16 5.04s linear infinite}@keyframes pdk16{0%{fill:#e3e3e3}20.02%{fill:#e3e3e3}20.04%{fill:#00ad14}22.421%{fill:#00ad14}52.183%{fill:#e3e3e3}100%{fill:#e3e3e3}}.pd .b17{animation:pdk17 5.04s linear infinite}@keyframes pdk17{0%{fill:#e3e3e3}21.272%{fill:#e3e3e3}21.292%{fill:#00ad14}23.673%{fill:#00ad14}53.435%{fill:#e3e3e3}100%{fill:#e3e3e3}}.pd .b18{animation:pdk18 5.04s linear infinite}@keyframes pdk18{0%{fill:#e3e3e3}22.525%{fill:#e3e3e3}22.545%{fill:#00ad14}24.926%{fill:#00ad14}54.688%{fill:#e3e3e3}100%{fill:#e3e3e3}}.pd .b19{animation:pdk19 5.04s linear infinite}@keyframes pdk19{0%{fill:#e3e3e3}23.777%{fill:#e3e3e3}23.797%{fill:#00ad14}26.178%{fill:#00ad14}55.94%{fill:#e3e3e3}100%{fill:#e3e3e3}}.pd .b20{animation:pdk20 5.04s linear infinite}@keyframes pdk20{0%{fill:#e3e3e3}25.03%{fill:#e3e3e3}25.05%{fill:#00ad14}27.431%{fill:#00ad14}57.192%{fill:#e3e3e3}100%{fill:#e3e3e3}}.pd .b21{animation:pdk21 5.04s linear infinite}@keyframes pdk21{0%{fill:#e3e3e3}26.282%{fill:#e3e3e3}26.302%{fill:#00ad14}28.683%{fill:#00ad14}58.445%{fill:#e3e3e3}100%{fill:#e3e3e3}}.pd .b22{animation:pdk22 5.04s linear infinite}@keyframes pdk22{0%{fill:#e3e3e3}27.535%{fill:#e3e3e3}27.555%{fill:#00ad14}29.936%{fill:#00ad14}59.697%{fill:#e3e3e3}100%{fill:#e3e3e3}}.pd .b23{animation:pdk23 5.04s linear infinite}@keyframes pdk23{0%{fill:#e3e3e3}28.787%{fill:#e3e3e3}28.807%{fill:#00ad14}31.188%{fill:#00ad14}60.95%{fill:#e3e3e3}100%{fill:#e3e3e3}}.pd .b24{animation:pdk24 5.04s linear infinite}@keyframes pdk24{0%{fill:#e3e3e3}30.04%{fill:#e3e3e3}30.06%{fill:#00ad14}32.44%{fill:#00ad14}62.202%{fill:#e3e3e3}100%{fill:#e3e3e3}}.pd .b25{animation:pdk25 5.04s linear infinite}@keyframes pdk25{0%{fill:#e3e3e3}31.292%{fill:#e3e3e3}31.312%{fill:#00ad14}33.693%{fill:#00ad14}63.455%{fill:#e3e3e3}100%{fill:#e3e3e3}}.pd .b26{animation:pdk26 5.04s linear infinite}@keyframes pdk26{0%{fill:#e3e3e3}32.545%{fill:#e3e3e3}32.564%{fill:#00ad14}34.945%{fill:#00ad14}64.707%{fill:#e3e3e3}100%{fill:#e3e3e3}}.pd .b27{animation:pdk27 5.04s linear infinite}@keyframes pdk27{0%{fill:#e3e3e3}33.797%{fill:#e3e3e3}33.817%{fill:#00ad14}36.198%{fill:#00ad14}65.96%{fill:#e3e3e3}100%{fill:#e3e3e3}}.pd .b28{animation:pdk28 5.04s linear infinite}@keyframes pdk28{0%{fill:#e3e3e3}35.05%{fill:#e3e3e3}35.069%{fill:#00ad14}37.45%{fill:#00ad14}67.212%{fill:#e3e3e3}100%{fill:#e3e3e3}}.pd .b29{animation:pdk29 5.04s linear infinite}@keyframes pdk29{0%{fill:#e3e3e3}36.302%{fill:#e3e3e3}36.322%{fill:#00ad14}38.703%{fill:#00ad14}68.465%{fill:#e3e3e3}100%{fill:#e3e3e3}}.pd .b30{animation:pdk30 5.04s linear infinite}@keyframes pdk30{0%{fill:#e3e3e3}37.555%{fill:#e3e3e3}37.574%{fill:#00ad14}39.955%{fill:#00ad14}69.717%{fill:#e3e3e3}100%{fill:#e3e3e3}}.pd .b31{animation:pdk31 5.04s linear infinite}@keyframes pdk31{0%{fill:#e3e3e3}38.807%{fill:#e3e3e3}38.827%{fill:#00ad14}41.208%{fill:#00ad14}70.97%{fill:#e3e3e3}100%{fill:#e3e3e3}}.pd .b32{animation:pdk32 5.04s linear infinite}@keyframes pdk32{0%{fill:#e3e3e3}40.06%{fill:#e3e3e3}40.079%{fill:#00ad14}42.46%{fill:#00ad14}72.222%{fill:#e3e3e3}100%{fill:#e3e3e3}}@media (prefers-reduced-motion:reduce){.pd g{animation:none}}</style><g transform="translate(14 16)"><rect x="6.9" y="50.9" width="4.2" height="4.2" rx="0.67" fill="#2f7dff" fill-opacity="0.18" transform="rotate(13.29 9 53)"/><rect x="19.09" y="51.05" width="5.6" height="5.6" rx="0.9" fill="#2f7dff" fill-opacity="0.32" transform="rotate(-7.28 21.89 53.85)"/><rect x="31.43" y="44.89" width="7.2" height="7.2" rx="1.15" fill="#2f7dff" fill-opacity="0.5" transform="rotate(-37.53 35.03 48.49)"/><rect x="39.96" y="31.71" width="9.2" height="9.2" rx="1.47" fill="#2f7dff" fill-opacity="0.72" transform="rotate(-64.34 44.56 36.31)"/><rect x="43.25" y="8.25" width="13.5" height="13.5" rx="2.16" fill="#2f7dff" fill-opacity="1" transform="rotate(-84.4 50 15)"/></g><g class="pd"><g class="b0"><circle cx="95" cy="24" r="1.6"/><circle cx="95.7" cy="20" r="1.6"/></g><g class="b1"><circle cx="92.88" cy="36" r="1.6"/><circle cx="93.58" cy="32" r="1.6"/><circle cx="94.29" cy="28" r="1.6"/><circle cx="99" cy="24" r="1.6"/><circle cx="99.7" cy="20" r="1.6"/></g><g class="b2"><circle cx="90.76" cy="48" r="1.6"/><circle cx="91.47" cy="44" r="1.6"/><circle cx="92.17" cy="40" r="1.6"/><circle cx="96.88" cy="36" r="1.6"/><circle cx="97.58" cy="32" r="1.6"/><circle cx="98.29" cy="28" r="1.6"/><circle cx="103" cy="24" r="1.6"/><circle cx="103.7" cy="20" r="1.6"/></g><g class="b3"><circle cx="89.35" cy="56" r="1.6"/><circle cx="90.06" cy="52" r="1.6"/><circle cx="94.76" cy="48" r="1.6"/><circle cx="95.47" cy="44" r="1.6"/><circle cx="96.17" cy="40" r="1.6"/><circle cx="107" cy="24" r="1.6"/><circle cx="107.7" cy="20" r="1.6"/></g><g class="b4"><circle cx="93.35" cy="56" r="1.6"/><circle cx="94.06" cy="52" r="1.6"/><circle cx="99.47" cy="44" r="1.6"/><circle cx="100.17" cy="40" r="1.6"/><circle cx="111" cy="24" r="1.6"/><circle cx="111.7" cy="20" r="1.6"/></g><g class="b5"><circle cx="103.47" cy="44" r="1.6"/><circle cx="104.17" cy="40" r="1.6"/><circle cx="115" cy="24" r="1.6"/><circle cx="115.7" cy="20" r="1.6"/></g><g class="b6"><circle cx="107.47" cy="44" r="1.6"/><circle cx="108.17" cy="40" r="1.6"/><circle cx="119" cy="24" r="1.6"/></g><g class="b7"><circle cx="111.47" cy="44" r="1.6"/><circle cx="112.17" cy="40" r="1.6"/><circle cx="116.88" cy="36" r="1.6"/><circle cx="117.58" cy="32" r="1.6"/><circle cx="118.29" cy="28" r="1.6"/></g><g class="b8"><circle cx="115.47" cy="44" r="1.6"/><circle cx="116.17" cy="40" r="1.6"/><circle cx="120.88" cy="36" r="1.6"/><circle cx="121.58" cy="32" r="1.6"/><circle cx="122.29" cy="28" r="1.6"/></g><g class="b9"><circle cx="120.17" cy="40" r="1.6"/><circle cx="132.38" cy="20" r="1.6"/></g><g class="b10"><circle cx="130.26" cy="32" r="1.6"/><circle cx="131.67" cy="24" r="1.6"/><circle cx="136.38" cy="20" r="1.6"/></g><g class="b11"><circle cx="128.14" cy="44" r="1.6"/><circle cx="128.85" cy="40" r="1.6"/><circle cx="129.55" cy="36" r="1.6"/><circle cx="134.26" cy="32" r="1.6"/><circle cx="135.67" cy="24" r="1.6"/></g><g class="b12"><circle cx="126.03" cy="56" r="1.6"/><circle cx="126.73" cy="52" r="1.6"/><circle cx="127.44" cy="48" r="1.6"/><circle cx="132.14" cy="44" r="1.6"/><circle cx="132.85" cy="40" r="1.6"/><circle cx="133.55" cy="36" r="1.6"/></g><g class="b13"><circle cx="130.03" cy="56" r="1.6"/><circle cx="130.73" cy="52" r="1.6"/><circle cx="131.44" cy="48" r="1.6"/><circle cx="142.49" cy="32" r="1.6"/></g><g class="b14"><circle cx="146.49" cy="32" r="1.6"/></g><g class="b15"><circle cx="138.26" cy="56" r="1.6"/><circle cx="145.79" cy="36" r="1.6"/></g><g class="b16"><circle cx="142.26" cy="56" r="1.6"/><circle cx="142.97" cy="52" r="1.6"/><circle cx="148.38" cy="44" r="1.6"/><circle cx="149.08" cy="40" r="1.6"/><circle cx="149.79" cy="36" r="1.6"/></g><g class="b17"><circle cx="146.97" cy="52" r="1.6"/><circle cx="147.67" cy="48" r="1.6"/><circle cx="152.38" cy="44" r="1.6"/><circle cx="153.08" cy="40" r="1.6"/><circle cx="158.49" cy="32" r="1.6"/></g><g class="b18"><circle cx="151.67" cy="48" r="1.6"/><circle cx="156.38" cy="44" r="1.6"/><circle cx="157.08" cy="40" r="1.6"/><circle cx="157.79" cy="36" r="1.6"/><circle cx="162.49" cy="32" r="1.6"/></g><g class="b19"><circle cx="154.97" cy="52" r="1.6"/><circle cx="155.67" cy="48" r="1.6"/><circle cx="161.79" cy="36" r="1.6"/><circle cx="166.49" cy="32" r="1.6"/></g><g class="b20"><circle cx="158.26" cy="56" r="1.6"/><circle cx="158.97" cy="52" r="1.6"/></g><g class="b21"><circle cx="162.26" cy="56" r="1.6"/><circle cx="172.85" cy="36" r="1.6"/></g><g class="b22"><circle cx="170.74" cy="48" r="1.6"/><circle cx="171.44" cy="44" r="1.6"/><circle cx="172.15" cy="40" r="1.6"/><circle cx="176.85" cy="36" r="1.6"/><circle cx="177.56" cy="32" r="1.6"/></g><g class="b23"><circle cx="170.03" cy="52" r="1.6"/><circle cx="174.74" cy="48" r="1.6"/><circle cx="175.44" cy="44" r="1.6"/><circle cx="176.15" cy="40" r="1.6"/><circle cx="180.85" cy="36" r="1.6"/><circle cx="181.56" cy="32" r="1.6"/></g><g class="b24"><circle cx="173.33" cy="56" r="1.6"/><circle cx="174.03" cy="52" r="1.6"/><circle cx="179.44" cy="44" r="1.6"/><circle cx="184.85" cy="36" r="1.6"/><circle cx="185.56" cy="32" r="1.6"/></g><g class="b25"><circle cx="177.33" cy="56" r="1.6"/><circle cx="178.03" cy="52" r="1.6"/><circle cx="183.44" cy="44" r="1.6"/><circle cx="188.85" cy="36" r="1.6"/><circle cx="189.56" cy="32" r="1.6"/></g><g class="b26"><circle cx="181.33" cy="56" r="1.6"/><circle cx="182.03" cy="52" r="1.6"/><circle cx="187.44" cy="44" r="1.6"/><circle cx="192.85" cy="36" r="1.6"/><circle cx="193.56" cy="32" r="1.6"/></g><g class="b27"><circle cx="185.33" cy="56" r="1.6"/><circle cx="186.03" cy="52" r="1.6"/><circle cx="191.44" cy="44" r="1.6"/><circle cx="192.15" cy="40" r="1.6"/><circle cx="196.85" cy="36" r="1.6"/></g><g class="b28"><circle cx="189.33" cy="56" r="1.6"/><circle cx="190.03" cy="52" r="1.6"/><circle cx="195.44" cy="44" r="1.6"/><circle cx="196.15" cy="40" r="1.6"/><circle cx="207.5" cy="24" r="1.6"/><circle cx="208.2" cy="20" r="1.6"/></g><g class="b29"><circle cx="194.03" cy="52" r="1.6"/><circle cx="206.09" cy="32" r="1.6"/><circle cx="206.79" cy="28" r="1.6"/><circle cx="211.5" cy="24" r="1.6"/><circle cx="212.2" cy="20" r="1.6"/></g><g class="b30"><circle cx="203.97" cy="44" r="1.6"/><circle cx="204.68" cy="40" r="1.6"/><circle cx="205.38" cy="36" r="1.6"/><circle cx="210.09" cy="32" r="1.6"/><circle cx="210.79" cy="28" r="1.6"/></g><g class="b31"><circle cx="201.86" cy="56" r="1.6"/><circle cx="202.56" cy="52" r="1.6"/><circle cx="203.27" cy="48" r="1.6"/><circle cx="207.97" cy="44" r="1.6"/><circle cx="208.68" cy="40" r="1.6"/><circle cx="209.38" cy="36" r="1.6"/></g><g class="b32"><circle cx="205.86" cy="56" r="1.6"/><circle cx="206.56" cy="52" r="1.6"/><circle cx="207.27" cy="48" r="1.6"/></g></g><path d="M225.3 18.8H249.88L255.82 25.97L251.17 52.23L244.34 58H218.41ZM240.81 51.5 244.17 48.65 247.81 28.15 245.46 25.3H231.79L227.14 51.5ZM261.53 30.11H268.36L267.52 34.76L272.84 30.11H280.79L279.67 36.38H273.46L266.74 42.21L263.99 58H256.6ZM285.22 24.29 285.83 20.7 288.91 18.13H292.78L294.85 20.7L294.23 24.4L291.32 26.86H287.34ZM285.05 30.11H292.44L287.51 58H280.12ZM301.06 36.33H296.02L297.14 30.11H302.18L303.19 24.12L309.35 18.91H320.1L319.04 25.02H311.93L310.08 26.58L309.46 30.11H318.14L317.02 36.33H308.46L304.65 58H297.26ZM320.72 51.84 323.46 36.33H318.42L319.54 30.11H324.7L326.26 21.04H333.54L331.98 30.11H340.49L339.37 36.38H330.86L328.45 49.88L330.07 51.73H336.68L335.56 58H325.87Z" fill="#2f7dff"/><g id="sfx" fill="#2f7dff"></g></svg></h1>
+    <p class="carname" id="carName">&nbsp;</p>
+  </div>
+  <div class="modes">
+    <span class="pill grey" id="pill"><i></i><span>Connecting</span></span>
+    <span class="pill saved" id="savePill" hidden><i></i><span>Saved</span></span>
+  </div>
+</div></header>
+
+<div id="notes">
+  <div id="offline" class="note bad" hidden>Can't reach the car. Is this phone still on the car's Wi-Fi?</div>
+  <div id="fromSource" class="note" hidden>This firmware rebuilds its settings from main.cpp every time it starts
+    (CONFIG_FROM_SOURCE), so changes made here only last until the car is switched off.</div>
+  <div id="rebootBox" class="note" hidden>Some changes (pins, LED counts, chipsets, adding or removing lamps, the receiver,
+    Wi-Fi name or password, the LED driver) take effect after a reboot.
+    <button class="btn small" data-action="reboot">Reboot now</button></div>
+</div>
+
+<main>
+<!-- Status -->
+<section id="tab-status" class="tab">
+  <div class="stack done-top">
+    <button class="btn primary" id="done" type="button">Done, back to driving</button>
+    <p class="hint">Done turns the car's Wi-Fi off and the lights carry on as normal. Switch the car off and on to come back here.</p>
+  </div>
+  <div class="dark">
+    <div class="carview" id="carView" aria-label="The car from above, with its lamps and underglow in their colours right now"></div>
+    <div class="strip" id="tray" hidden></div>
+    <div class="specbar" id="specBar" hidden></div>
+    <div class="counts" id="counts"></div>
+  </div>
+  <p class="hint" id="stripHint">Tap a lamp to flash it on the car.</p>
+  <div class="chips" id="chips"></div>
+  <div class="power" id="powerNow" role="button" tabindex="0" aria-expanded="false" hidden></div>
+  <div class="card" id="previewRow" hidden>
+    <label class="switchrow"><span>Lights on<small>Light the car without the lights switch, to check the LEDs. Off again at Done.</small></span>
+      <input type="checkbox" class="sw" id="previewLights"></label>
+  </div>
+  <div class="card" id="rcCard" hidden>
+    <div class="head"><h2>Live RC input</h2><span class="sub" id="rcSum"></span></div>
+    <div class="bars" id="rcBars"></div>
+  </div>
+  <div class="stack">
+    <button class="btn" id="walk" type="button">Flash each lamp in strip order</button>
+  </div>
+</section>
+
+<!-- Lamps -->
+<section id="tab-lamps" class="tab" hidden>
+  <p class="hint">The car's lamps in strip order, starting at the controller. Tap one to change it; the bulb flashes it on the car.</p>
+  <div class="note" id="lampsNote" hidden>The car still has the old number of lamps until it reboots.</div>
+  <div class="lamps" id="lampList"></div>
+  <button class="btn dashed" id="addLamp" type="button">Add lamp at end of strip</button>
+  <div class="card">
+    <h2>Start from a body-kit preset</h2>
+    <div class="stack" id="presets"></div>
+    <p class="hint">A preset replaces the lamp list: the names, types, colours each lamp uses and places on the car.
+      The colours themselves, LED pins, receiver and profiles stay as they are. The lamps run along the front from
+      left to right, then along the back from right to left: move them to match how your strip is wired.
+      Save a profile first to keep the layout you have now.</p>
+  </div>
+</section>
+
+<!-- Colours -->
+<section id="tab-colours" class="tab" hidden>
+  <div class="card">
+    <label class="switchrow"><span>Show on the car<small>While this screen is open, the car lights only what uses
+      the colour you pick, so you can see it change.</small></span>
+      <input type="checkbox" class="sw" id="colOnCar" checked></label>
+  </div>
+  <div class="card">
+    <div class="preview"><span id="colSwatch"></span>
+      <div><h2 id="colName"></h2><p class="hint" id="colUsed"></p></div></div>
+    <div class="field"><span>Hue <b id="colHVal"></b></span><div class="slider"><input type="range" id="colH" min="0" max="255" aria-label="Hue"></div></div>
+    <div class="field"><span>Saturation <b id="colSVal"></b></span><div class="slider"><input type="range" id="colS" min="0" max="255" aria-label="Saturation"></div></div>
+    <div class="field"><span>Brightness <b id="colVVal"></b></span><div class="slider"><input type="range" id="colV" min="0" max="255" aria-label="Brightness"></div></div>
+  </div>
+  <div class="cgrid" id="colGrid"></div>
+  <div class="card" id="ugCard" hidden>
+    <div class="head"><h2>Underglow</h2><span class="sub" id="ugNow"></span></div>
+    <div class="stack" id="ugBody"></div>
+  </div>
+  <div class="card">
+    <div class="field"><span>Brightness limit, all LEDs <b id="maxBrightnessVal"></b></span>
+      <div class="slider"><input type="range" id="maxBrightness" min="0" max="255" aria-label="Brightness limit, all LEDs"></div></div>
+  </div>
+</section>
+
+<!-- RC -->
+<section id="tab-rc" class="tab" hidden>
+  <div class="card">
+    <div class="head"><h2>Receiver</h2><span class="pill grey" id="rcProto">…</span></div>
+    <div class="grid2" id="rxPick"></div>
+    <p class="hint" id="rxHint"></p>
+    <p class="note bad" id="noSignal" hidden>No signal from the receiver<span id="lostWhy"></span>. Until it comes back the
+      car counts as stopped and straight, and the switches stay where they were.</p>
+    <p class="hint" id="rxLink" hidden></p>
+  </div>
+  <div class="card" id="dbCard" hidden>
+    <h2>Deadband</h2>
+    <div class="grid2" id="deadband"></div>
+    <p class="hint">How far either side of neutral still counts as centred. Raise it if the car shows braking, driving
+      or turning with the sticks let go. Lower it if small stick moves don't register.</p>
+  </div>
+  <div class="card" id="noRc" hidden><p class="hint">This firmware doesn't read a receiver (it's built for an LED or input test).</p></div>
+  <div class="card" id="calCard" hidden>
+    <div class="head"><h2>Channel ranges</h2><span class="sub" id="calState"></span></div>
+    <div class="bars" id="calBars"></div>
+    <p class="sub" id="serialNeutral" hidden></p>
+    <p class="hint" id="learnHint" hidden>Move every stick, trigger, wheel and switch to both ends, then press Save.
+      Channels that don't move keep their range. Let go of the throttle and steering before
+      you press Save: their centre is measured again as the ranges are saved.</p>
+    <div class="row" id="learnBtns" hidden>
+      <button class="btn primary" id="learnSave" type="button">Save ranges</button>
+      <button class="btn" id="learnCancel" type="button">Cancel</button></div>
+    <button class="btn" id="learn" type="button">Learn ranges from the transmitter</button>
+  </div>
+  <div class="card" id="auxCard" hidden>
+    <h2>Switches and knobs</h2>
+    <div class="stack" id="auxRows"></div>
+  </div>
+  <div class="card" id="pwmCard" hidden>
+    <div class="bars" id="pwmBars"></div>
+    <p class="sub" id="pwmUs"></p>
+    <p class="hint">Throttle and steering neutral are learned in the first half second after the receiver comes on, so
+      leave the sticks centred while the car powers up. They are measured again whenever new ranges are saved above.
+      Full throttle, brake and steering come from the ranges above.</p>
+  </div>
+  <div class="card" id="revCard" hidden>
+    <h2>Reverse channels</h2>
+    <div class="stack" id="revRows"></div>
+    <div class="bars" id="revBars"></div>
+    <p class="hint">Reverse a channel if it works the wrong way round, for example the turn signals flash on the
+      wrong side or the car view steers the wrong way. It works straight away, and the turn signals, brake, reverse
+      and switches all follow it. Ranges are learned the same either way.</p>
+  </div>
+</section>
+
+<!-- Setup -->
+<section id="tab-setup" class="tab" hidden>
+  <div class="card">
+    <h2>Profiles</h2>
+    <div class="stack" id="profiles"></div>
+    <p class="hint">A profile is a copy of every setting except Wi-Fi, the power limit and the LED driver, so one board can be set up for several cars or
+      bodies. Profiles are kept through a factory reset.</p>
+  </div>
+  <div class="card">
+    <h2>LED outputs</h2>
+    <div class="stack" id="outputs"></div>
+    <p class="hint">Pins, chipsets and LED counts take effect after a reboot. The colour order changes straight away.</p>
+  </div>
+  <div class="card">
+    <h2>Power limit</h2>
+    <div class="stack" id="power"></div>
+    <p class="hint">Before every frame the car works out how much current the LEDs would draw, from their colours and
+      the mA per LED of each output above, and dims them to stay under the limit, so they can't pull the 5 V down and
+      reset the board. Set it to what the 5 V supply can give all the time, not its peak. 0 turns the limit off.
+      It stays with the board, like the Wi-Fi settings, so loading a profile doesn't change it.</p>
+  </div>
+  <div class="card">
+    <h2>Features</h2>
+    <div id="features"></div>
+  </div>
+  <div class="card">
+    <h2>Timings</h2>
+    <div class="grid2" id="timings"></div>
+  </div>
+  <div class="card">
+    <h2>Wi-Fi</h2>
+    <div class="stack" id="wifi"></div>
+    <p class="hint">The name and password take effect after a reboot. A password needs 8 or more characters;
+      leave it empty for an open network.</p>
+  </div>
+  <div class="card">
+    <h2>This page</h2>
+    <div class="stack" id="page"></div>
+    <p class="hint">Where the Status, Lamps, Colours, RC and Setup buttons sit on the screen. It stays with the car,
+      like the Wi-Fi settings, so loading a profile doesn't move it.</p>
+  </div>
+  <div class="card">
+    <h2>Backup</h2>
+    <div class="row">
+      <a class="btn" id="export" href="/config.json" download>Export settings</a>
+      <label class="btn">Import…<input type="file" id="import" accept=".json,application/json" hidden></label>
+    </div>
+    <p class="hint">An export is named after the loaded profile, if there is one. The Wi-Fi password isn't included.</p>
+  </div>
+  <div class="card">
+    <h2>Advanced</h2>
+    <details id="adv"><summary>Edit config.json</summary>
+      <p class="hint">Edit and press Apply. Anything you delete keeps its current value.</p>
+      <textarea id="cfgText" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
+      <div class="row" style="margin-top:8px">
+        <button class="btn primary" id="apply" type="button">Apply</button>
+        <button class="btn" id="reload" type="button">Reload</button></div>
+    </details>
+  </div>
+  <div class="card">
+    <div class="head"><h2>Hardware</h2><span class="sub" id="hw">…</span></div>
+    <div class="head"><h2>Firmware</h2><span class="sub" id="fw"></span></div>
+    <div class="stack">
+      <p class="note" id="fwResult" role="status" hidden></p>
+      <label class="btn" id="fwPick">Choose firmware.bin…<input type="file" id="fwFile" accept=".bin,application/octet-stream" hidden></label>
+      <div class="stack" id="fwChosen" hidden>
+        <p class="hint" id="fwName"></p>
+        <button class="btn primary" id="fwInstall" type="button">Install</button>
+      </div>
+      <div class="stack" id="fwProgress" hidden>
+        <div class="track"><b id="fwBar" style="left:0;width:0"></b></div>
+        <p class="hint" id="fwStage"></p>
+      </div>
+      <button class="btn" id="fwBack" type="button" hidden>Go back to the previous firmware</button>
+    </div>
+    <p class="hint">Update over Wi-Fi with firmware.bin from this board's GitHub build download (not
+      firmware-factory.bin, which is for USB). Settings and profiles are kept. Keep this page open while it sends,
+      about a minute. If the file is wrong or the upload stops, the car keeps the firmware it has.<span id="fwAuto"></span></p>
+  </div>
+  <div class="stack">
+    <button class="btn" data-action="reboot" type="button">Reboot</button>
+    <button class="btn danger" id="reset" type="button">Factory reset</button>
+  </div>
+</section>
+</main>
+
+<div id="bye" hidden><div class="card"><p id="byeText"></p></div></div>
+<div id="toast" role="status" aria-live="polite"></div>
+<div id="otaPop" role="alertdialog" aria-modal="true" aria-labelledby="otaPopTitle" aria-describedby="otaPopText" hidden><div>
+  <h2 id="otaPopTitle"></h2><p id="otaPopText"></p>
+  <button class="btn primary" id="otaPopOk" type="button"></button>
+</div></div>
+
+<nav aria-label="Sections">
+  <a href="#status"><svg class="ico" viewBox="0 0 24 24"><path d="M4 16a8 8 0 1 1 16 0"/><path d="M12 16l4-5"/></svg>Status</a>
+  <a href="#lamps"><svg class="ico" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1.5"/><circle cx="4.5" cy="12" r="1.5"/><circle cx="4.5" cy="18" r="1.5"/></svg>Lamps</a>
+  <a href="#colours"><svg class="ico" viewBox="0 0 24 24"><path d="M12 3c4 5 6 8 6 11a6 6 0 0 1-12 0c0-3 2-6 6-11z"/></svg>Colours</a>
+  <a href="#rc"><svg class="ico" viewBox="0 0 24 24"><rect x="5" y="9" width="14" height="12" rx="2"/><path d="M12 9V3"/><circle cx="9.5" cy="15" r="1.5"/><circle cx="14.5" cy="15" r="1.5"/></svg>RC</a>
+  <a href="#setup"><svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1L7 17M17 7l2.1-2.1"/></svg>Setup</a>
+</nav>
+
+<script>
+"use strict";
+// The settings page for the PixelDrift lights controller. It talks to the API in src/web.cpp:
+// /api/config (settings), /api/status (live readings), /api/board (pins and name lists).
+// tools/embed_ui.py builds this file into the firmware.
+
+const $ = id => document.getElementById(id);
+// "Build Ver x.x.x DD.MM.YYYY" from GET /api/status, or "" before it has answered
+const buildText = st => st && st.version ? "Build Ver " + st.version + (st.buildDate ? " " + st.buildDate : "") : "";
+
+let cfg = null;      // config.json as the page last read or sent it
+let board = null;    // GET /api/board: pins, name lists, limits
+let st = null;       // the latest GET /api/status, or reading from /api/live
+let tab = "status";
+let finished = false;
+let learn = null;    // {lo: [], hi: []} while learning the channel ranges
+let walking = 0;     // when "Flash each lamp" was started (0 = not running)
+let openLamp = -1;   // the lamp opened up on the Lamps screen
+let colour = "headlight";  // the colour open on the Colours screen
+let colourShown = "";      // the colour the car is lighting for the Colours screen ("" = none)
+let colourAskedAt = 0;     // when the car was last asked for it
+const PREVIEW_REPEAT_MS = 2000;   // previews are asked for again this often (the car stops them after 5 s)
+let orderTest = null;      // {id, step, seen, from} while an output's colour-order test runs on Setup
+let profiles = null;       // GET /api/profiles: {profiles: [names], current}
+let profileArmed = null;   // {key, timer} while a load, delete or replace waits for its second tap
+let profileDraft = null;   // the name typed in "Save these settings as a profile", kept across re-renders
+
+// ---------- names shown on the page ----------
+const COLOUR_LABELS = {off: "Off", headlight: "Headlight", highbeam: "High beam", sidelight: "Sidelight",
+  drl: "Daytime running", reverse: "Reverse", turn: "Turn signal", fog: "Fog", hazardFront: "Hazard front",
+  hazardRear: "Hazard rear", brake: "Brake", brakeDim: "Brake dim", exhaust: "Exhaust",
+  underglow1: "Underglow 1", underglow2: "Underglow 2", underglowManual: "Knob colour",
+  specIdle: "Spectator idle", specThrottle: "Spectator throttle", specBrake: "Spectator brake"};
+// Colours only the spectator bar uses, kept out of the lamps' colour lists
+const SPEC_COLOURS = ["specIdle", "specThrottle", "specBrake"];
+// The underglow's colours: set on the Colours screen's Underglow card, not in the colour grid
+const UG_COLOURS = ["underglow1", "underglow2", "underglowManual"];
+// The underglow effects (board.underglowFx), what the page calls them, and what each does
+const UG_FX_LABELS = {off: "Off", solid1: "Solid, Underglow 1", solid2: "Solid, Underglow 2", knob: "Knob colour", dimmer: "Steering dimmer",
+  comet: "Comet", rainbow: "Rainbow march", rainbowWave: "Rainbow wave", fade2: "Two-colour fade", cycle: "Colour cycle"};
+const UG_FX_HINTS = {off: "The underglow is dark.", solid1: "The whole underglow in Underglow 1.",
+  solid2: "The whole underglow in Underglow 2.",
+  knob: "The whole underglow in the Knob colour. An underglow knob set to the hue (RC screen) turns it.",
+  dimmer: "The Knob colour. Steer right to brighten, left to dim; it blinks at the limit. The new brightness is kept when you let go of the steering.",
+  comet: "Comets in Underglow 1 chase down both sides.", rainbow: "A rainbow marches along the car.",
+  rainbowWave: "A rainbow swings back and forth.",
+  fade2: "Underglow 1 at the front blending into Underglow 2 at the back.",
+  cycle: "The whole underglow slowly cycles through every colour, at Underglow 1's saturation."};
+// The effects each colour is used by, for the Underglow card
+const UG_COLOUR_USES = {underglow1: "Solid, Comet, the front of Two-colour fade, and the saturation of Colour cycle",
+  underglow2: "Solid, Underglow 2, and the back of Two-colour fade",
+  underglowManual: "Knob colour and the Steering dimmer (an underglow knob set to the hue turns it)"};
+// Colours the lights code uses directly, as well as the lamps that pick them
+const COLOUR_USES = {off: "Lamps that are off", exhaust: "Exhaust lamps on a turbo pop",
+  underglow1: "The underglow", underglow2: "The underglow", underglowManual: "The underglow's Knob colour",
+  specIdle: "The whole spectator bar with the throttle idle",
+  specThrottle: "The spectator bar on the throttle, and flashing on turbo",
+  specBrake: "The spectator bar while braking, every other LED flashing at full brake"};
+const TYPE_LABELS = {HEADLIGHT: "Headlight", SIDELIGHT: "Sidelight", BRAKELIGHT: "Brake light",
+  REVERSELIGHT: "Reverse light", TURN_LEFT: "Turn signal, left", TURN_RIGHT: "Turn signal, right",
+  EXHAUST: "Exhaust", FOGLIGHT: "Fog light", OTHER: "Other", STATUS: "Status LED"};
+const AUX_LABELS = {none: "Not used", lights: "Lights on / off", highBeam: "High beam flash",
+  underglow: "Underglow mode", underglowHue: "Underglow knob", spectator: "Spectator lights on / off"};
+const AUX_SHORT = {lights: "Lights", highBeam: "High beam", underglow: "Underglow", underglowHue: "Ug knob", spectator: "Spectator"};
+const AUX_HINTS = {lights: "The first position is off, any other is on.",
+  highBeam: "The first position is off, any other flashes the high beams.",
+  underglow: "Pick an effect for each position. The position the switch is in now is highlighted. Colours, brightness and speed are on the Colours screen.",
+  underglowHue: "Pick what the knob turns: the hue of the underglow's Knob colour (for the Knob colour and Steering dimmer effects), or the brightness of every underglow effect, from off to the limit.",
+  spectator: "The first position turns the spectator lights off, any other turns them on (with the main lights on and Spectator lights ticked in Setup)."};
+// What each lamp type does with its Function colour (the CAR_LAMPS notes in main.cpp): when it
+// shows (null = not used while driving yet), and the type's usual Running / Function / Dark colours
+const TYPE_INFO = {
+  HEADLIGHT:    {fn: "High beams", usual: ["headlight", "highbeam", "off"]},
+  SIDELIGHT:    {fn: null, usual: ["sidelight", "drl", "off"]},
+  BRAKELIGHT:   {fn: "Braking", usual: ["brakeDim", "brake", "off"]},
+  REVERSELIGHT: {fn: "Reversing", usual: ["off", "reverse", "off"]},
+  TURN_LEFT:    {fn: "Turning left", usual: ["off", "turn", "off"]},
+  TURN_RIGHT:   {fn: "Turning right", usual: ["off", "turn", "off"]},
+  EXHAUST:      {fn: "Turbo flame", fixed: "exhaust", usual: ["off", "exhaust", "off"]},
+  FOGLIGHT:     {fn: null, usual: ["off", "fog", "off"]},
+  OTHER:        {fn: null, usual: ["off", "off", "off"]},
+  STATUS:       {fn: null, status: true, usual: ["off", "off", "off"]}};
+// What a status LED (lamp type STATUS) shows, most important first: the state's name in /api/status
+// statusLed, its colour on the page, what the LED does, and what it means. Same as main.cpp's StatusLedState.
+const STATUS_STATES = [
+  ["updating", "#9b3dff", "Purple, fast flash", "Firmware update arriving"],
+  ["powerLimit", "#e5352b", "Red", "The power limit is dimming the LEDs"],
+  ["noReceiver", "#ff7a1a", "Orange", "No receiver signal"],
+  ["receiverFailsafe", "#ff7a1a", "Orange, flashing", "The receiver has lost the transmitter (failsafe)"],
+  ["phoneJoined", "#2a6fdb", "Blue", "Wi-Fi on, a phone joined"],
+  ["wifiWaiting", "#2a6fdb", "Blue, breathing", "Wi-Fi on, waiting for a phone"],
+  ["driving", "#2fa24a", "Green", "Driving: Wi-Fi off, receiver signal good"]];
+const statusState = name => STATUS_STATES.find(s => s[0] === name);
+const typeInfo = t => TYPE_INFO[t] || TYPE_INFO.OTHER;
+// The colour slot a lamp's Function shows. Exhaust lamps always flicker around the Exhaust colour.
+const fnSlot = l => typeInfo(l.type).fixed || l.fn;
+// The lamp types that can flash with the hazards: config.json's features.hazardLamps key, the name
+// on the page, and the types it covers. Lamps at the front flash the Hazard front colour and lamps
+// at the back the Hazard rear colour (lampAtRear(), the same rule as the firmware's).
+const HAZARD_GROUPS = [["sidelights", "Sidelights", ["SIDELIGHT"]],
+  ["turnSignals", "Turn signals", ["TURN_LEFT", "TURN_RIGHT"]], ["reverse", "Reverse lights", ["REVERSELIGHT"]]];
+const hazardLamps = () => cfg.features.hazardLamps || {sidelights: true, turnSignals: false, reverse: true};
+const hazardGroup = l => HAZARD_GROUPS.find(g => g[2].includes(l.type));
+const hazardFlashes = l => { const g = hazardGroup(l); return !!g && !!hazardLamps()[g[0]]; };
+const OUTPUT_LABELS = {carRgbw: "Car strip, RGBW part", carRgb: "Car strip, RGB part", underglow: "Underglow",
+  spectator: "Spectator lights"};
+// Chipset list labels (short, to fit the half-width field). The names come from the car.
+const CHIP_LABELS = {WS2811_400: "WS2811 400 kHz", WS2814: "WS2814 RGBW", WS2815: "WS2815 12 V"};
+const LED_DRIVER_LABELS = {PixelDrift: "PixelDrift RMT", FastLED: "FastLED", none: "none, the driver couldn't start (LEDs off)"};
+const RGBW_CHIPS = ["WS2814"];   // always RGBW: they only work on the RGBW part of the car strip
+const OUTPUT_IN = {carRgbw: "the RGBW part of the car strip", carRgb: "the RGB part of the car strip", underglow: "the underglow",
+  spectator: "the spectator bar"};
+// The colour-order test runs on an LED output or on the board's own RGB LED ("onboard")
+const testOrder = id => id === "onboard" ? (cfg.onboardLed || {}).order || "RGB" : cfg.outputs[id].order;
+const setTestOrder = (id, order) => change(id === "onboard" ? {onboardLed: {order}} : {outputs: {[id]: {order}}}, true);
+const testWhere = id => id === "onboard" ? "The board's RGB LED" : "Every LED in " + (OUTPUT_IN[id] || id);
+const STATE_LABELS = {IDLING: "Idle", DRIVING: "Driving", TURBO: "Turbo", BRAKING: "Braking",
+  REVERSING: "Reversing", TURNING_LEFT: "Turning left", TURNING_RIGHT: "Turning right"};
+const CHANNEL_NAMES = ["Steering", "Throttle", "Gyro", "AUX1", "AUX2", "AUX3", "AUX4", "AUX5"];
+const RX_LABELS = {SBUS: "SBUS", SANWA: "Sanwa SSL", PWM: "PWM"};
+
+const nice = k => String(k).replace(/_/g, " ").replace(/([a-z])([A-Z0-9])/g, "$1 $2").toLowerCase()
+  .replace(/^./, c => c.toUpperCase());
+const label = (names, k) => names[k] || nice(k);
+
+// ---------- building the page ----------
+function h(tag, props, ...kids) {
+  const e = document.createElement(tag);
+  for (const k in props || {}) {
+    const v = props[k];
+    if (v == null || v === false) continue;
+    if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+    else if (k === "class") e.className = v;
+    else if (k === "style") e.style.cssText = v;
+    else if (k in e) e[k] = v;
+    else e.setAttribute(k, v === true ? "" : v);
+  }
+  for (const c of kids.flat()) if (c != null && c !== false) e.append(c);
+  return e;
+}
+
+function icon(paths) {
+  const s = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  s.setAttribute("viewBox", "0 0 24 24");
+  s.setAttribute("class", "ico");
+  s.innerHTML = paths;
+  return s;
+}
+const BULB = '<path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z"/>';
+
+function select(values, current, names, onpick) {
+  const s = h("select", {onchange: e => onpick(e.target.value)},
+    values.map(v => h("option", {value: v}, names ? label(names, v) : v)));
+  s.value = current;
+  return s;
+}
+
+function field(text, control) {
+  return h("label", {class: "field"}, h("span", null, text), control);
+}
+
+function switchRow(text, small, checked, onflip) {
+  return h("label", {class: "switchrow"}, h("span", null, text, small && h("small", null, small)),
+    h("input", {type: "checkbox", class: "sw", checked, onchange: e => onflip(e.target.checked)}));
+}
+
+function bar(name, frac, text, centred) {
+  frac = Math.max(0, Math.min(1, frac || 0));
+  const style = centred ? `left:${Math.min(frac, .5) * 100}%;width:${Math.abs(frac - .5) * 100}%`
+                        : `left:0;width:${frac * 100}%`;
+  return h("div", {class: "barrow"}, h("span", null, name), h("div", {class: "track"}, h("b", {style})),
+    h("span", null, text));
+}
+
+// ---------- colours ----------
+// FastLED's hsv2rgb_rainbow at full brightness, so a swatch has the hue the LEDs show
+function rainbow(hu, sa) {
+  const s8 = (i, f) => (i * (1 + f)) >> 8;
+  const o = (hu & 31) << 3, t = s8(o, 85), tt = s8(o, 170);
+  let c = [[255 - t, t, 0], [171, 85 + t, 0], [171 - tt, 170 + t, 0], [0, 255 - t, t],
+           [0, 171 - tt, 85 + tt], [t, 0, 255 - t], [85 + t, 0, 171 - t], [170 + t, 0, 85 - t]][hu >> 5];
+  if (sa === 0) return [255, 255, 255];
+  if (sa < 255) {
+    const d = (((255 - sa) * (255 - sa)) >> 8) + 1;
+    c = c.map(x => s8(x, 255 - d) + d);
+  }
+  return c;
+}
+const rgb = (c, k) => "rgb(" + c.map(x => Math.round(Math.min(255, x * k))).join(",") + ")";
+// How a colour looks on the car. Dim ones are lifted a little so they still show on a screen.
+function swatch(hsv) {
+  const [hu, sa, va] = hsv || [0, 0, 0];
+  return va ? rgb(rainbow(hu, sa), .3 + .7 * va / 255) : "#2b2e34";
+}
+// A live LED value from /api/status (RRGGBB), or "" if it's off. LEDs look far brighter than a
+// screen, so every channel is scaled by the same amount (keeping the hue) until the brightest
+// one is at least 190 of 255: a dim sidelight still shows clearly, and a full one stays brighter.
+const UNLIT = "#363a41";
+function ledColour(hex, i) {
+  const c = [0, 2, 4].map(k => parseInt(hex.substr(i * 6 + k, 2), 16) || 0), top = Math.max(...c);
+  if (!top) return "";
+  const k = Math.max(190, 255 * Math.pow(top / 255, .4)) / top;
+  return "rgb(" + c.map(x => Math.min(255, Math.round(x * k))).join(",") + ")";
+}
+const ledCount = () => st && st.leds ? st.leds.length / 6 : 0;
+
+// ---------- talking to the car ----------
+async function api(path, body) {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 6000);
+  const opts = {signal: ctl.signal, cache: "no-store"};
+  if (body !== undefined) {
+    opts.method = "POST";
+    if (body !== null) {
+      opts.headers = {"Content-Type": "application/json"};
+      opts.body = JSON.stringify(body);
+    }
+  }
+  try {
+    const res = await fetch(path, opts);
+    if (!res.ok) {
+      let why = "the car replied " + res.status;
+      try { why = (await res.json()).error || why; } catch (e) { /* not JSON */ }
+      throw new Error(why);
+    }
+    return await res.json();
+  } catch (e) {
+    throw e.name === "AbortError" ? new Error("no answer from the car") : e;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+let toastTimer = 0;
+function toast(text, bad) {
+  const t = $("toast");
+  t.textContent = text;
+  t.className = "show" + (bad ? " bad" : "");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.className = "", bad ? 5000 : 1500);
+}
+
+// Objects are merged key by key; arrays (lamps, rc.cal, rc.reverse, rc.aux) are replaced whole, like the firmware does
+function merge(into, from) {
+  for (const k in from) {
+    const v = from[k];
+    if (v && typeof v === "object" && !Array.isArray(v) && into[k] && typeof into[k] === "object") merge(into[k], v);
+    else into[k] = v;
+  }
+  return into;
+}
+
+// Changes go to the car one request at a time; ones made meanwhile are sent together next.
+let sending = false, queued = null;
+async function change(c, quiet) {
+  merge(cfg, c);
+  queued = merge(queued || {}, JSON.parse(JSON.stringify(c)));
+  if (sending) return;
+  sending = true;
+  if (st) showSaveState();
+  try {
+    while (queued) {
+      const next = queued;
+      queued = null;
+      const r = await api("/api/config", next);
+      $("rebootBox").hidden = !r.reboot;
+    }
+    if (!quiet) toast("Saved");
+  } catch (e) {
+    toast("Couldn't save: " + e.message, true);
+  } finally {
+    sending = false;
+    if (st) showSaveState();
+  }
+}
+
+// Resolves once every change made on the page has reached the car
+async function settled() {
+  while (sending || queued) await new Promise(r => setTimeout(r, 100));
+}
+
+// Re-reads the settings, for when the car changed more than the page asked (a pin it moved, say)
+async function reloadCfg() {
+  await settled();
+  try {
+    cfg = await api("/api/config");
+    render();
+  } catch (e) { /* the status poll shows when the car can't be reached */ }
+}
+
+async function identify(body) {
+  try {
+    await api("/api/identify", body);
+  } catch (e) {
+    toast("Couldn't reach the car: " + e.message, true);
+  }
+}
+
+// ---------- screens ----------
+const TABS = ["status", "lamps", "colours", "rc", "setup"];
+
+async function route() {
+  tab = TABS.includes(location.hash.slice(1)) ? location.hash.slice(1) : "status";
+  if (tab !== "colours") showColourOnCar();   // back to the normal lights
+  if (tab !== "colours") showUgOnCar();
+  if (tab !== "setup" && orderTest) endOrderTest();
+  for (const t of TABS) $("tab-" + t).hidden = t !== tab;
+  document.querySelectorAll("nav a").forEach(a => {
+    if (a.hash === "#" + tab) a.setAttribute("aria-current", "page");
+    else a.removeAttribute("aria-current");
+  });
+  window.scrollTo(0, 0);
+  if (tab === "setup") { loadProfiles(); loadOta(); }
+  syncLive();
+  render();
+  // Re-read the settings, in case the car tidied something up (a pin it can't use, say)
+  if (cfg && !sending && !queued) {
+    try {
+      const fresh = await api("/api/config");
+      if (JSON.stringify(fresh) !== JSON.stringify(cfg) && !sending && !queued) {
+        cfg = fresh;
+        render();
+      }
+    } catch (e) { /* the status poll shows when the car can't be reached */ }
+  }
+}
+
+// The menu bar at the top or the bottom of the screen (config.json "page": {"menu"}). The phone
+// remembers the last choice too, so the bar starts in the right place before the car answers.
+const MENU_KEY = "pixeldrift.menu";
+function placeMenu(where) {
+  document.body.classList.toggle("menutop", where === "top");
+  try { localStorage.setItem(MENU_KEY, where); } catch (e) { /* private browsing */ }
+}
+try { if (localStorage.getItem(MENU_KEY) === "top") document.body.classList.add("menutop"); } catch (e) { /* none saved */ }
+
+function render() {
+  if (cfg && cfg.page) placeMenu(cfg.page.menu);
+  if (!cfg || !board) return;
+  ({status: renderStatus, lamps: renderLamps, colours: renderColours, rc: renderRc, setup: renderSetup})[tab]();
+}
+
+// ---------- the car view ----------
+// The car from above, CAR_W x CAR_H. Each lamp sits where its "pos" in config.json puts it:
+// percentages across (left to right) and along (front to back). A lamp without one goes where its
+// name and type suggest (guessPositions()), and one with no clue at all is listed beside the car.
+const CAR_W = 200, CAR_H = 300, LAMP_R = 7.5;
+
+function svg(tag, attrs, ...kids) {
+  const e = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const k in attrs || {}) if (attrs[k] != null) e.setAttribute(k, attrs[k]);
+  for (const c of kids) if (c != null) e.append(c);
+  return e;
+}
+
+// Which side and end a lamp's name or type gives away: LF_ / RF_ / LR_ / RR_ at the start of the
+// name (left or right, then front or rear), or the words left, right, front, rear or back in it
+function lampClues(l) {
+  const n = (l.name || "").toUpperCase(), m = n.match(/^([LR])([FR])?(?![A-Z])/);
+  const side = m ? m[1] : /LEFT/.test(n) ? "L" : /RIGHT/.test(n) ? "R"
+    : l.type === "TURN_LEFT" ? "L" : l.type === "TURN_RIGHT" ? "R" : "";
+  const end = (m && m[2]) || (/FRONT/.test(n) ? "F" : /REAR|BACK/.test(n) ? "R" : "") ||
+    {HEADLIGHT: "F", SIDELIGHT: "F", FOGLIGHT: "F", TURN_LEFT: "F", TURN_RIGHT: "F", BRAKELIGHT: "R", REVERSELIGHT: "R"}[l.type] || "";
+  return {side, end};
+}
+
+// True if a lamp is at the back of the car: its place on the car view if it has one, else its name
+// or type. The firmware works it out the same way (lampAtRear() in config.cpp) for the hazards.
+const lampAtRear = l => l.pos ? l.pos[1] >= 50 : lampClues(l).end === "R";
+
+// What the hazards do to a lamp, for its Lamps screen
+function hazardNote(l) {
+  const g = hazardGroup(l);
+  if (!g) return "";
+  if (!hazardFlashes(l)) return g[1] + " don't flash with the hazards (Setup > Features).";
+  return "Flashes the Hazard " + (lampAtRear(l) ? "rear" : "front") + " colour with the hazards, as it's at the " +
+    (lampAtRear(l) ? "back" : "front") + " of the car.";
+}
+
+// Lamps along the front and the back: each side from its corner inwards, outermost types first
+// (turn signals, then headlights and brake lights, then the rest), and numbered names in order,
+// so mirrored names land in mirrored places. Lamps with no side go in the middle, and exhausts
+// just behind the back.
+const EDGE_RANK = {TURN_LEFT: 0, TURN_RIGHT: 0, HEADLIGHT: 1, BRAKELIGHT: 1, SIDELIGHT: 2, REVERSELIGHT: 2, FOGLIGHT: 3};
+function guessPositions() {
+  const pos = [], rows = {F: [], R: []}, exhausts = [];
+  cfg.lamps.forEach((l, i) => {
+    if (l.type === "EXHAUST") return exhausts.push(i);
+    const c = lampClues(l);
+    if (c.end) rows[c.end].push([i, c.side]);
+  });
+  const rank = i => EDGE_RANK[cfg.lamps[i].type] ?? 4;
+  const order = (a, b) => rank(a) - rank(b) ||
+    String(cfg.lamps[a].name).localeCompare(cfg.lamps[b].name, undefined, {numeric: true});
+  for (const end in rows) {
+    const pick = side => rows[end].filter(r => r[1] === side).map(r => r[0]).sort(order);
+    const left = pick("L"), mid = pick(""), right = pick("R");
+    const n = left.length + mid.length + right.length, step = n > 1 ? Math.min(9, 50 / (n - 1)) : 0;
+    const y = end === "F" ? 9 : 91, r = Math.max(3.5, Math.min(LAMP_R, step - 1));  // so they don't overlap
+    left.forEach((i, k) => pos[i] = [25 + k * step, y, r]);
+    right.forEach((i, k) => pos[i] = [75 - k * step, y, r]);
+    mid.forEach((i, k) => pos[i] = [50 + (k - (mid.length - 1) / 2) * step, y, r]);
+  }
+  exhausts.forEach((i, k) => pos[i] = [50 + (k - (exhausts.length - 1) / 2) * 8, 97.5]);
+  return pos;
+}
+
+const ugCount = () => st && st.ugLeds ? st.ugLeds.length / 6 : 0;
+
+// opts.flash(i): tapping a lamp. opts.focus: the lamp being placed (the others are dimmed), and
+// opts.place(x, y): tapping the car, in percent. Returns the drawing and the lamps with no place.
+function carView(opts) {
+  const guess = guessPositions(), unplaced = [];
+  const wheel = (x, y) => svg("rect", {x, y, width: 15, height: 46, rx: 4, fill: "#24272c"});
+  const view = svg("svg", {viewBox: "0 0 " + CAR_W + " " + CAR_H, role: "img"},
+    wheel(24, 50), wheel(161, 50), wheel(24, 204), wheel(161, 204),
+    svg("rect", {x: 36, y: 12, width: 128, height: 276, rx: 34, fill: "#7a808a", stroke: "#a3a9b2", "stroke-width": 1.5}),
+    svg("path", {d: "M54 88Q100 74 146 88L138 114Q100 106 62 114Z", fill: "#3a3f46"}),
+    svg("rect", {x: 60, y: 120, width: 80, height: 76, rx: 8, fill: "#8a909a"}),
+    svg("path", {d: "M60 206Q100 200 140 206L144 228Q100 222 56 228Z", fill: "#3a3f46"}));
+  // The underglow, half down each side (each side's first LED at the front)
+  const ug = opts.place ? 0 : ugCount(), side = ug / 2;
+  for (let k = 0; k < ug; k++) {
+    const len = 220 / side, along = k % side;
+    view.append(svg("rect", {x: k < side ? 12 : 183, y: 40 + along * len, width: 5, height: Math.max(1, len - 1.5),
+      rx: 1.5, fill: UNLIT, "data-ug": k}));
+  }
+  cfg.lamps.forEach((l, i) => {
+    const p = l.pos || guess[i];
+    if (!p) return unplaced.push(i);
+    const focus = opts.focus === i, cx = p[0] * CAR_W / 100, cy = p[1] * CAR_H / 100, r = focus ? 8 : l.pos ? LAMP_R : p[2] || LAMP_R;
+    if (opts.flash) view.append(svg("circle", {cx, cy, r: r * 2.1, class: "halo", fill: "none", "data-halo": i}));
+    const hsv = cfg.colours[l.run], lit = !opts.flash && hsv && hsv[2] > 0;
+    const dot = svg("circle", {cx, cy, r,
+      class: "lampdot" + (focus ? " on" : "") + (lit ? "" : " off"), "data-lamp": opts.flash ? i : null,
+      fill: lit ? swatch(hsv) : UNLIT, opacity: opts.focus == null || focus ? null : .35},
+      svg("title", null, (i + 1) + ". " + (l.name || label(TYPE_LABELS, l.type))));
+    if (opts.flash) dot.addEventListener("click", () => opts.flash(i));
+    view.append(dot);
+  });
+  if (opts.place) view.addEventListener("click", e => {
+    const r = view.getBoundingClientRect(), pc = (v, a, b) => Math.max(0, Math.min(100, Math.round((v - a) / b * 100)));
+    opts.place(pc(e.clientX, r.left, r.width), pc(e.clientY, r.top, r.height));
+  });
+  return {view, unplaced};
+}
+
+// --- Status ---
+// The spectator bar, as lit right now, under the car view
+function updateSpecBar() {
+  const bar = $("specBar"), hex = st.specLeds || "", n = hex.length / 6;
+  bar.hidden = !n;
+  if (!n) return;
+  if (bar.querySelectorAll("i").length !== n)
+    bar.replaceChildren(h("span", null, "Spectator"), ...Array.from({length: n}, () => h("i")));
+  bar.querySelectorAll("i").forEach((d, i) => d.style.background = ledColour(hex, i) || "");
+}
+
+function flashLamp(i) {
+  const l = cfg.lamps[i];
+  if (i >= ledCount()) return toast("Lamp " + (i + 1) + " isn't on the strip until the car reboots", true);
+  $("stripHint").textContent = "Lamp " + (i + 1) + ": " + (l.name || label(TYPE_LABELS, l.type));
+  identify({lamp: i});
+}
+
+function renderStatus() {
+  const {view, unplaced} = carView({flash: flashLamp});
+  $("carView").replaceChildren(view);
+  $("tray").hidden = !unplaced.length;
+  $("tray").replaceChildren(h("span", null, "Not on the car:"), ...unplaced.map(i => {
+    const l = cfg.lamps[i];
+    return h("button", {class: "dot", type: "button", title: l.name, "data-lamp": i,
+      "aria-label": "Flash lamp " + (i + 1) + ", " + l.name, onclick: () => flashLamp(i)});
+  }));
+  updateStatus();
+}
+
+function updateStatus() {
+  if (!st || !cfg) return;
+  if ($("carView").querySelectorAll("[data-ug]").length !== ugCount()) return renderStatus();
+  const n = ledCount();
+  $("tab-status").querySelectorAll("[data-lamp]").forEach(d => {
+    const i = Number(d.dataset.lamp), lit = i < n, c = lit ? ledColour(st.leds, i) : "";
+    if (d.tagName === "circle") d.setAttribute("fill", c || (lit ? UNLIT : "none"));
+    else d.style.background = c;
+    d.classList.toggle("ghost", !lit);
+    d.classList.toggle("off", lit && !c);
+    d.classList.toggle("on", st.identify === i);
+  });
+  $("carView").querySelectorAll("[data-halo]").forEach(g => {
+    const i = Number(g.dataset.halo);
+    g.setAttribute("fill", i < n && ledColour(st.leds, i) || "none");
+  });
+  $("carView").querySelectorAll("[data-ug]").forEach(r => r.setAttribute("fill", ledColour(st.ugLeds, Number(r.dataset.ug)) || UNLIT));
+  updateSpecBar();
+  $("counts").replaceChildren(h("span", null, "Car strip " + cfg.lamps.length),
+    h("span", null, "RGBW " + cfg.outputs.carRgbw.count), h("span", null, "Underglow " + cfg.outputs.underglow.count));
+
+  // Fixed places, so nothing moves as the car changes state: lights, throttle and steering on the
+  // first row, then one full-width line for anything else going on (kept, empty, when there's nothing)
+  const chip = (text, on, wide) => h("span", {class: (on ? "on " : "") + (wide ? "wide " : "") + (text ? "" : "blank")}, text || "-");
+  const chips = [];
+  if (st.car) {
+    chips.push(chip(st.car.lights ? (st.previewLights ? "Lights preview" : "Lights on") : "Lights off", st.car.lights),
+      chip(label(STATE_LABELS, st.car.throttle), st.car.throttle !== "IDLING"),
+      chip(STATE_LABELS[st.car.steering] || "Straight", !!STATE_LABELS[st.car.steering]));
+  } else if (st.mode) {
+    chips.push(chip(st.mode, true, true));
+  }
+  const events = [];
+  if (st.rc && st.rc.signal === false) events.push("No receiver signal");
+  if (st.car && st.car.hazards) events.push("Hazards flashing");
+  else if (st.car && st.car.hazardsInS !== undefined) events.push("Hazards in " + st.car.hazardsInS + " s");
+  if (st.identify >= 0) events.push("Flashing lamp " + (st.identify + 1));
+  chips.push(chip(events.join(" · "), events.length && !events[0].startsWith("Hazards in"), true));
+  // What the status LED is showing, on its own line whenever there's one on the strip (so it stays put)
+  const status = statusState(st.statusLed);
+  if (status) chips.push(chip("Status LED: " + status[2].toLowerCase() + " · " + status[3], false, true));
+  $("chips").replaceChildren(...chips);
+  $("powerNow").hidden = !st.power;
+  if (st.power) $("powerNow").replaceChildren(...powerRow(st.power));
+
+  $("previewRow").hidden = !st.car;
+  // Not just after a tap: a reading from before the car had it could flick the switch back
+  if (Date.now() > previewHold) $("previewLights").checked = !!st.previewLights;
+
+  $("rcCard").hidden = !st.rc;
+  if (st.rc) {
+    $("rcSum").textContent = st.rc.protocol + " · " + st.rc.channels + " ch" + (st.rc.signal === false ? " · no signal" : "");
+    $("rcBars").replaceChildren(...liveBars());
+  }
+
+  if (walking && st.identify < 0 && Date.now() - walking > 2000) walking = 0;
+  const lamp = cfg.lamps[st.identify];
+  $("walk").textContent = walking && lamp ? "Stop (lamp " + (st.identify + 1) + " of " + n + ": " + lamp.name + ")"
+                                          : "Flash each lamp in strip order";
+}
+
+// The LED power limit: the estimated current against the limit as a bar, and a line under it saying
+// how far the LEDs are dimmed to stay under it. Always two lines, so the screen doesn't move. A tap
+// opens where the current goes: the board and each LED output, to check against a meter.
+let powerOpen = false;
+function togglePower() {
+  powerOpen = !powerOpen;
+  $("powerNow").setAttribute("aria-expanded", powerOpen);
+  if (st && st.power) $("powerNow").replaceChildren(...powerRow(st.power));
+}
+$("powerNow").addEventListener("click", togglePower);
+$("powerNow").addEventListener("keydown", e => {
+  if (e.key === "Enter" || e.key === " ") { e.preventDefault(); togglePower(); }
+});
+
+const PART_LABELS = {carRgbw: "RGBW lamps", carRgb: "RGB lamps", underglow: "Underglow", spectator: "Spectator"};
+function powerParts(p) {
+  const parts = p.parts || {}, rows = [];
+  const add = (name, ma) => rows.push(h("span", null, name), h("span", null, ma + " mA"));
+  add("Board (ESP32, Wi-Fi on)", parts.board ?? 0);
+  for (const id of ["carRgbw", "carRgb", "underglow", "spectator"]) {
+    const o = cfg.outputs[id];
+    if (!o || !o.count || parts[id] === undefined) continue;
+    add(PART_LABELS[id] + ", " + o.count + " LEDs × " + (o.mA ?? 0) + " mA", parts[id]);
+  }
+  rows.push(h("span", null, h("b", null, "Total")), h("span", null, h("b", null, p.ma + " mA")));
+  return h("div", {class: "parts"}, ...rows);
+}
+
+function powerRow(p) {
+  const amps = ma => (ma / 1000).toFixed(1);
+  const limiting = p.limitMa > 0 && (p.carPct < 100 || p.extraPct < 100);
+  const row = bar("Power", p.limitMa ? p.ma / p.limitMa : 0,
+    p.limitMa ? amps(p.ma) + " / " + amps(p.limitMa) + " A" : amps(p.ma) + " A");
+  row.querySelector(".track b").classList.toggle("over", limiting);
+  let text = p.limitMa ? "Under the limit: full brightness" : "No power limit set (Setup)";
+  if (p.limitMa && p.carPct < 100) text = p.extraPct < p.carPct
+    ? "Dimmed: lamps " + p.carPct + "%, underglow and spectator off"
+    : "Dimmed: all LEDs " + p.carPct + "%";
+  else if (p.limitMa && p.extraPct < 100) text = "Dimmed: underglow and spectator " + p.extraPct + "%";
+  const line = h("p", {class: limiting ? "on" : ""}, h("span", null, text), h("span", {class: "more"}, powerOpen ? "Hide ▴" : "Details ▾"));
+  return powerOpen ? [row, line, powerParts(p)] : [row, line];
+}
+
+// Steering, throttle and the aux channels as bars
+function liveBars() {
+  const rc = st.rc, bars = [];
+  bars.push(bar("Steering", (rc.steering + 90) / 180, rc.steering + "°", true));
+  bars.push(bar("Throttle", (rc.throttle + 100) / 200, rc.throttle + " %", true));
+  if (rc.aux) rc.aux.forEach((v, i) => {
+    const a = cfg.rc.aux[i] || {fn: "none", positions: 2};
+    const name = "AUX" + (i + 1) + (AUX_SHORT[a.fn] ? " " + AUX_SHORT[a.fn] : "");
+    if (v === null) bars.push(bar(name, 0, "no signal"));   // a PWM aux wire with no pulses
+    else if (a.fn === "underglowHue") bars.push(bar(name, v / 255, String(v)));
+    else bars.push(bar(name, v / Math.max(1, a.positions - 1), (v + 1) + " of " + a.positions));
+  });
+  return bars;
+}
+
+let previewHold = 0;
+$("previewLights").addEventListener("change", async e => {
+  const on = e.target.checked;
+  previewHold = Infinity;
+  try {
+    await api("/api/preview", {lights: on});
+    toast(on ? "Lights on" : "Lights back on the switch");
+  } catch (err) {
+    e.target.checked = !on;
+    toast("Couldn't reach the car: " + err.message, true);
+  }
+  previewHold = Date.now() + 500;
+});
+
+$("walk").addEventListener("click", () => {
+  walking = walking ? 0 : Date.now();
+  identify(walking ? {all: true} : {});
+  $("walk").textContent = walking ? "Starting…" : "Flash each lamp in strip order";
+});
+
+// --- Lamps ---
+function renderLamps() {
+  const list = $("lampList");
+  const rgbw = cfg.outputs.carRgbw.count, n = ledCount();
+  list.replaceChildren();
+  cfg.lamps.forEach((l, i) => {
+    if (i === 0 && rgbw > 0) list.append(h("p", {class: "group"}, "RGBW output, " + pinName(cfg.outputs.carRgbw.pin)));
+    if (i === rgbw) list.append(h("p", {class: "group"}, "RGB output, " + pinName(cfg.outputs.carRgb.pin)));
+    list.append(lampRow(l, i, i < n));
+  });
+  $("addLamp").disabled = cfg.lamps.length >= board.maxLamps;
+  $("lampsNote").hidden = !st || cfg.lamps.length === n;
+  renderPresets();
+}
+
+function lampRow(l, i, onStrip) {
+  const open = i === openLamp;
+  const run = h("span"), fn = h("span"), name = h("span"), type = h("span");
+  const paint = () => {
+    const status = typeInfo(l.type).status;   // a status LED has no colours of its own: green and blue
+    run.style.background = status ? "#2fa24a" : swatch(cfg.colours[l.run]);
+    fn.style.background = status ? "#2a6fdb" : swatch(cfg.colours[fnSlot(l)]);
+    name.textContent = l.name || "Lamp " + (i + 1);
+    type.textContent = label(TYPE_LABELS, l.type);
+  };
+  paint();
+  const row = h("div", {class: "lamp" + (open ? " open" : "")},
+    h("div", {class: "lamphead"},
+      h("span", {class: "n"}, i + 1),
+      h("button", {class: "pick", type: "button", "aria-expanded": String(open),
+        onclick: () => { openLamp = open ? -1 : i; renderLamps(); }},
+        h("span", {class: "pair"}, run, fn), h("span", {class: "names"}, name, type)),
+      h("button", {class: "bulb" + (st && st.identify === i ? " on" : ""), type: "button", disabled: !onStrip,
+        "aria-label": "Flash this lamp on the car", "data-lamp": i, onclick: () => identify({lamp: i})}, icon(BULB))));
+  if (open) row.append(lampBody(l, i, paint));
+  return row;
+}
+
+function lampBody(l, i, paint) {
+  const set = (k, v) => { l[k] = v; paint(); change({lamps: cfg.lamps}); };
+  const info = typeInfo(l.type);
+  const tile = (k, text, when) => {
+    const dot = h("span", {style: "background:" + swatch(cfg.colours[l[k]])});
+    return h("label", {class: "tile" + (when === null ? " unused" : "")}, dot, text,
+      h("small", null, when === null ? "Not used yet" : when),
+      select(board.colours.filter(c => !SPEC_COLOURS.includes(c)), l[k], COLOUR_LABELS, v => {
+        dot.style.background = swatch(cfg.colours[v]);
+        set(k, v);
+      }));
+  };
+  // An exhaust lamp's Function is the turbo flame, which always comes from the Exhaust colour
+  const fnTile = info.fixed
+    ? h("div", {class: "tile"}, h("span", {style: "background:" + swatch(cfg.colours[info.fixed])}), "Function",
+        h("small", null, info.fn + ", from the " + label(COLOUR_LABELS, info.fixed) + " colour"))
+    : tile("fn", "Function", info.fn);
+  // A new type brings its usual colours, unless this lamp's colours have been changed from the old type's
+  const setType = v => {
+    const now = [l.run, l.fn, l.dark], old = info.usual;
+    const untouched = now.every(c => c === "off") || now.every((c, k) => c === old[k]);
+    l.type = v;
+    if (untouched) [l.run, l.fn, l.dark] = typeInfo(v).usual;
+    change({lamps: cfg.lamps});
+    renderLamps();
+  };
+  const last = cfg.lamps.length - 1;
+  return h("div", {class: "lampbody"},
+    field("Name", h("input", {type: "text", value: l.name, maxLength: board.lampNameLen, autocomplete: "off",
+      onchange: e => set("name", e.target.value.trim())})),
+    field("Type", select(board.lampTypes, l.type, TYPE_LABELS, setType)),
+    ...(info.status ? statusBody() : [
+      h("div", {class: "tiles"}, tile("run", "Running", "Lights on"), fnTile, tile("dark", "Dark", "Lights off")),
+      h("p", {class: "hint"}, [info.note, hazardNote(l), "Change the colours themselves on the Colours screen."].filter(Boolean).join(" "))]),
+    placeOnCar(l, i),
+    h("div", {class: "row"},
+      h("button", {class: "btn small", type: "button", disabled: i === 0, onclick: () => moveLamp(i, -1)}, "Move up"),
+      h("button", {class: "btn small", type: "button", disabled: i === last, onclick: () => moveLamp(i, 1)}, "Move down"),
+      h("button", {class: "btn small danger", type: "button", onclick: () => removeLamp(i)}, "Remove")));
+}
+
+// A status LED's part of the lamp card: what each colour means (the one showing now picked out),
+// and its brightness, which is its own and not dimmed by the brightness limit on the Colours screen
+// The status LED's brightness slider (on its lamp card, and on Setup for the board's RGB LED)
+function statusBrightness() {
+  const sl = cfg.statusLed || {brightness: 50};
+  const val = h("b", null, String(sl.brightness));
+  const range = h("input", {type: "range", min: 5, max: 255, value: sl.brightness, "aria-label": "Status LED brightness",
+    oninput: e => { val.textContent = e.target.value; },
+    onchange: e => change({statusLed: {brightness: Number(e.target.value)}})});
+  return h("div", {class: "field"}, h("span", null, "Brightness ", val), h("div", {class: "slider"}, range));
+}
+
+function statusBody() {
+  return [
+    h("ul", {class: "statuslist"}, STATUS_STATES.map(([name, colour, how, what]) =>
+      h("li", {"data-status": name, class: st && st.statusLed === name ? "now" : ""},
+        h("span", {style: "background:" + colour}), h("div", null, how, " ", h("small", null, what))))),
+    statusBrightness(),
+    h("p", {class: "hint"}, "The status LED shows the most important of these. It keeps its own brightness " +
+      "(the brightness limits don't dim it), and it stays lit with the lights off.")];
+}
+
+// Where the lamp shows on the Status screen's car: tap the car to put it there. Front or back
+// also picks its hazard colour, so the lamp's note is redrawn when that changes.
+function placeOnCar(l, i) {
+  const box = h("div", {class: "carview place"}), hint = h("p", {class: "hint"});
+  const moved = wasRear => {
+    change({lamps: cfg.lamps});
+    if (hazardGroup(l) && lampAtRear(l) !== wasRear) renderLamps();
+    else draw();
+  };
+  const back = h("button", {class: "btn small", type: "button", onclick: () => {
+    const wasRear = lampAtRear(l);
+    delete l.pos;
+    moved(wasRear);
+  }}, "Put it back where its name and type suggest");
+  const draw = () => {
+    const {view, unplaced} = carView({focus: i, place: (x, y) => {
+      const wasRear = lampAtRear(l);
+      l.pos = [x, y];
+      moved(wasRear);
+    }});
+    box.replaceChildren(view);
+    back.hidden = !l.pos;
+    hint.textContent = unplaced.includes(i) ? "Its name and type don't say where it is. Tap the car to place it."
+      : "Tap the car to move it. It also sets whether the lamp counts as front or back for the hazard colours.";
+  };
+  draw();
+  return h("div", {class: "stack"}, h("span", {class: "sub"}, "Where it is on the car"), box, hint, back);
+}
+
+function moveLamp(i, by) {
+  const lamps = cfg.lamps, j = i + by;
+  [lamps[i], lamps[j]] = [lamps[j], lamps[i]];
+  openLamp = j;
+  change({lamps});
+  renderLamps();
+}
+
+// ---- Body-kit presets ----
+// Starting layouts for common bodies, in strip order. Each lamp is [name, type], plus its colours
+// [Running, Function, Dark] where they differ from the type's usual ones, plus its place on the car
+// [across, along] where the name doesn't give it away (see guessPositions).
+const FRONT = [["LF indicator", "TURN_LEFT"], ["LF sidelight", "SIDELIGHT"], ["LF headlight", "HEADLIGHT"],
+  ["RF headlight", "HEADLIGHT"], ["RF sidelight", "SIDELIGHT"], ["RF indicator", "TURN_RIGHT"]];
+const BACK = [["RR indicator", "TURN_RIGHT"], ["RR brake light", "BRAKELIGHT"], ["RR reverse", "REVERSELIGHT"],
+  ["LR reverse", "REVERSELIGHT"], ["LR brake light", "BRAKELIGHT"], ["LR indicator", "TURN_LEFT"]];
+const AMBER = ["turn", "turn", "off"], RED = ["brakeDim", "brakeDim", "off"];
+const PRESETS = [
+  {name: "JDM drift", about: "Indicators, sidelights and headlights at the front; indicators, brake and reverse lights at the back; an exhaust.",
+    lamps: [...FRONT, ...BACK, ["Exhaust", "EXHAUST"]]},
+  {name: "US with side markers", about: "The JDM layout plus side markers on each corner: amber at the front and red at the back, lit with the lights.",
+    lamps: [["LF side marker", "OTHER", AMBER, [19, 17]], ...FRONT, ["RF side marker", "OTHER", AMBER, [81, 17]],
+      ["RR side marker", "OTHER", RED, [81, 83]], ...BACK, ["LR side marker", "OTHER", RED, [19, 83]], ["Exhaust", "EXHAUST"]]},
+  {name: "Simple", about: "Just headlights at the front and brake lights at the back.",
+    lamps: [["LF headlight", "HEADLIGHT"], ["RF headlight", "HEADLIGHT"], ["RR brake light", "BRAKELIGHT"], ["LR brake light", "BRAKELIGHT"]]}];
+let presetPick = 0, presetArmed = null;   // {timer} while "Use this layout" waits for its second tap
+
+function presetLamps(p) {
+  return p.lamps.slice(0, board.maxLamps).map(([name, type, cols, pos]) => {
+    const [run, fn, dark] = cols || typeInfo(type).usual;
+    return pos ? {name, type, run, fn, dark, pos} : {name, type, run, fn, dark};
+  });
+}
+
+function renderPresets() {
+  const p = PRESETS[presetPick];
+  const pick = h("select", {onchange: e => { presetPick = Number(e.target.value); disarmPreset(); }},
+    PRESETS.map((q, i) => h("option", {value: i}, q.name + " (" + q.lamps.length + " lamps)")));
+  pick.value = presetPick;
+  const use = h("button", {class: "btn" + (presetArmed ? " danger" : ""), type: "button", onclick: () => {
+    if (!presetArmed) {
+      presetArmed = {timer: setTimeout(disarmPreset, 4000)};
+      return renderPresets();
+    }
+    clearTimeout(presetArmed.timer);
+    presetArmed = null;
+    applyPreset(p);
+  }}, presetArmed ? "Tap again to replace your " + cfg.lamps.length + " lamps" : "Use this layout");
+  $("presets").replaceChildren(field("Preset", pick), h("p", {class: "hint"}, p.about), use);
+}
+
+function disarmPreset() {
+  if (presetArmed) clearTimeout(presetArmed.timer);
+  presetArmed = null;
+  renderPresets();
+}
+
+// The car strip keeps its RGBW part as long as it was (or all of it, if it was all RGBW), and the
+// rest goes on the RGB part. A different number of lamps takes effect after a reboot.
+function applyPreset(p) {
+  const lamps = presetLamps(p), n = lamps.length, was = cfg.outputs.carRgbw.count;
+  const rgbw = was > 0 && was >= cfg.lamps.length ? n : Math.min(was, n);
+  openLamp = -1;
+  change({lamps, outputs: {carRgbw: {count: rgbw}, carRgb: {count: n - rgbw}}}, true);
+  renderLamps();
+  toast(p.name + " layout in place. Move the lamps to match your wiring.");
+}
+
+// Removing a lamp on the RGBW part shortens that part, so the RGB lamps stay where they are
+function removeLamp(i) {
+  const lamps = cfg.lamps.filter((_, k) => k !== i);
+  const rgbw = cfg.outputs.carRgbw.count - (i < cfg.outputs.carRgbw.count ? 1 : 0);
+  openLamp = -1;
+  change({lamps, outputs: {carRgbw: {count: rgbw}, carRgb: {count: lamps.length - rgbw}}});
+  renderLamps();
+}
+
+// A new lamp goes on the end of the strip: the RGB part, or the RGBW part if that's the only one
+$("addLamp").addEventListener("click", () => {
+  const lamps = cfg.lamps.concat([{name: "Lamp " + (cfg.lamps.length + 1), type: "OTHER", run: "off", fn: "off", dark: "off"}]);
+  const rgbwOnly = cfg.outputs.carRgbw.count > 0 && cfg.outputs.carRgbw.count === cfg.lamps.length;
+  const rgbw = cfg.outputs.carRgbw.count + (rgbwOnly ? 1 : 0);
+  openLamp = lamps.length - 1;
+  change({lamps, outputs: {carRgbw: {count: rgbw}, carRgb: {count: lamps.length - rgbw}}});
+  renderLamps();
+  $("lampList").lastElementChild.scrollIntoView({block: "center", behavior: "smooth"});
+});
+
+function updateLampBulbs() {
+  const n = ledCount();
+  document.querySelectorAll(".bulb").forEach(b => {
+    const i = Number(b.dataset.lamp);
+    b.classList.toggle("on", st.identify === i);
+    b.disabled = i >= n;
+  });
+  $("lampsNote").hidden = cfg.lamps.length === n;
+}
+
+// --- Underglow (the Underglow card on the Colours screen) ---
+let ugColourOpen = "underglow1";   // the underglow colour whose sliders are showing
+let ugTry = "";          // the effect "Show on the car" runs
+let ugShowing = false;   // "Show this effect on the car" is on (it goes off when the screen is left)
+let ugAskedAt = 0;       // when the car was last asked for it
+let ugShown = "";        // what the car was last asked to show on the underglow ("" = nothing, null = ask again)
+
+// The underglow knob's reading (0..255) when a channel is one, it's set to turn the hue and the car is
+// sending its readings; otherwise null. The car shows the Knob colour with this hue instead of the saved one.
+function ugKnobHue() {
+  if (!cfg.underglow || cfg.underglow.knob === "brightness") return null;
+  const rc = st && st.rc;
+  if (!rc || !rc.aux) return null;
+  const i = cfg.rc.aux.findIndex((a, k) => a.fn === "underglowHue" && k < rc.aux.length);
+  return i < 0 || rc.aux[i] == null ? null : rc.aux[i];
+}
+// A colour as the underglow shows it: its hue and saturation (the brightness is the underglow's own).
+// The Knob colour takes the knob's hue while a knob turns it.
+function ugSwatch(name) {
+  const c = cfg.colours[name] || [0, 0, 0], knob = name === "underglowManual" ? ugKnobHue() : null;
+  return [knob === null ? c[0] : knob, c[1], 255];
+}
+let ugHueField = null;   // the Hue slider while it's following the knob, for updateUgNow()
+const ugEffects = () => board.underglowFx || Object.keys(UG_FX_LABELS);
+
+// A slider with − and + buttons, like the ones written into the page. Returns {el, input}.
+function rangeField(text, value, min, max, oninput, track) {
+  const val = h("b", null, String(value));
+  const r = h("input", {type: "range", min, max, value, "aria-label": text,
+    oninput: e => { val.textContent = e.target.value; oninput(Number(e.target.value)); }});
+  if (track) r.style.setProperty("--trk", track);
+  const nudge = by => {
+    const v = Math.max(min, Math.min(max, Number(r.value) + by));
+    if (v === Number(r.value)) return;
+    r.value = v;
+    r.dispatchEvent(new Event("input"));
+  };
+  const el = h("div", {class: "field"}, h("span", null, text + " ", val),
+    h("div", {class: "slider"},
+      h("button", {class: "step", type: "button", "aria-label": "Down one", onclick: () => nudge(-1)}, "−"), r,
+      h("button", {class: "step", type: "button", "aria-label": "Up one", onclick: () => nudge(1)}, "+")));
+  return {el, input: r, val, steps: [el.querySelector(".step"), el.querySelector(".step:last-child")]};
+}
+
+function renderUnderglow() {
+  const card = $("ugCard");
+  card.hidden = !cfg.underglow || !cfg.outputs.underglow || !cfg.outputs.underglow.count;
+  if (card.hidden) return;
+  const ug = cfg.underglow, fx = ugEffects();
+  if (!fx.includes(ugTry) || ugTry === "off") ugTry = ug.noSwitch !== "off" ? ug.noSwitch : "comet";
+
+  // Show on the car: the picked effect, whatever the switch says
+  const tryHint = h("p", {class: "hint"}, UG_FX_HINTS[ugTry] || "");
+  const trySel = select(fx.filter(f => f !== "off"), ugTry, UG_FX_LABELS, v => {
+    ugTry = v;
+    tryHint.textContent = UG_FX_HINTS[v] || "";
+    showUgOnCar();
+  });
+  const showRow = switchRow("Show this effect on the car", "Runs it on the underglow, whatever the switch says, while this " +
+    "screen is open. The colour preview above pauses meanwhile.", ugShowing, on => { ugShowing = on; showUgOnCar(); showColourOnCar(); });
+
+  // The colours: tap one to change its hue and saturation
+  if (!UG_COLOURS.includes(ugColourOpen)) ugColourOpen = UG_COLOURS[0];
+  const grid = h("div", {class: "cgrid three"}, UG_COLOURS.map(name =>
+    h("button", {class: "ctile" + (name === ugColourOpen ? " sel" : ""), type: "button", "data-ugcolour": name,
+      onclick: () => { ugColourOpen = name; renderUnderglow(); }},
+      h("span", {style: "background:" + swatch(ugSwatch(name))}), label(COLOUR_LABELS, name))));
+  const c = cfg.colours[ugColourOpen] || [0, 0, 0];
+  const satTrack = hu => `linear-gradient(90deg,#fff,${rgb(rainbow(hu, 255), 1)})`;
+  let sat = null;
+  const setColour = (k, v) => {
+    const now = (cfg.colours[ugColourOpen] || [0, 0, 0]).slice();
+    now[k] = v;
+    cfg.colours[ugColourOpen] = now;
+    grid.querySelector(`[data-ugcolour="${ugColourOpen}"] span`).style.background = swatch(ugSwatch(ugColourOpen));
+    if (k === 0) sat.input.style.setProperty("--trk", satTrack(v));
+    change({colours: {[ugColourOpen]: now}}, true);
+  };
+  // The Knob colour's hue comes from the knob while one turns it: the slider follows the knob instead
+  const knobHue = ugColourOpen === "underglowManual" ? ugKnobHue() : null;
+  const hue = rangeField(knobHue === null ? "Hue" : "Hue, from the knob", knobHue === null ? c[0] : knobHue, 0, 255,
+    v => setColour(0, v), HUE_TRACK);
+  sat = rangeField("Saturation", c[1], 0, 255, v => setColour(1, v), satTrack(knobHue === null ? c[0] : knobHue));
+  ugHueField = knobHue === null ? null : {hue, sat};
+  if (ugHueField) {
+    hue.input.disabled = true;
+    hue.steps.forEach(b => b.disabled = true);
+    hue.el.style.opacity = ".55";
+  }
+
+  const bright = rangeField("Brightness", ug.brightness, 0, 255, v => change({underglow: {brightness: v}}, true));
+  const limit = rangeField("Brightness limit", cfg.underglowMaxBrightness, 0, 255, v => change({underglowMaxBrightness: v}, true));
+  const speed = rangeField("Speed", ug.speed, board.ugSpeedMin || 1, board.ugSpeedMax || 10, v => change({underglow: {speed: v}}, true));
+
+  $("ugBody").replaceChildren(...[
+    !cfg.features.neons && h("p", {class: "note"}, "The underglow is switched off in Setup > Features, so it stays dark " +
+      "while driving. Show this effect on the car still lights it."),
+    showRow, field("Effect", trySel), tryHint,
+    h("h3", null, "Colours"), grid,
+    h("p", {class: "hint"}, "Used by: " + UG_COLOUR_USES[ugColourOpen] + "." + (ugHueField
+      ? " An underglow knob is turning its hue (RC screen), so the hue here follows the knob; the saturation is still yours." : "")),
+    hue.el, sat.el,
+    h("h3", null, "Brightness and speed"), bright.el, limit.el,
+    h("p", {class: "hint"}, "One brightness for every effect, up to the limit (comets run brighter, as only a few LEDs " +
+      "are lit). The Steering dimmer moves it too" + (ug.knob === "brightness"
+        ? ", and an underglow knob set to turn the brightness (RC screen) takes over from it." : ".")),
+    speed.el,
+    field("Without an underglow switch", select(fx, ug.noSwitch, UG_FX_LABELS, v => change({underglow: {noSwitch: v}}))),
+    h("p", {class: "hint"}, "Used when no channel on the RC screen is set to Underglow mode. " +
+      "Pick each switch position's effect on the RC screen.")].filter(Boolean));
+  updateUgNow();
+}
+
+// What the underglow is showing right now, from the car, and the Knob colour's hue following the knob
+function updateUgNow() {
+  const fx = st && st.car && st.car.underglow;
+  $("ugNow").textContent = fx && !$("ugCard").hidden ? "Now: " + label(UG_FX_LABELS, fx) : "";
+  if (!cfg || !board || $("ugCard").hidden) return;
+  const knob = ugColourOpen === "underglowManual" ? ugKnobHue() : null;
+  if ((knob === null) !== (ugHueField === null)) {
+    // A knob started or stopped turning the hue: draw the sliders again (not mid-drag)
+    if (!$("ugBody").contains(document.activeElement) || document.activeElement.type !== "range") renderUnderglow();
+    return;
+  }
+  if (knob === null || Number(ugHueField.hue.input.value) === knob) return;
+  ugHueField.hue.input.value = knob;
+  ugHueField.hue.val.textContent = knob;
+  ugHueField.sat.input.style.setProperty("--trk", `linear-gradient(90deg,#fff,${rgb(rainbow(knob, 255), 1)})`);
+  const tile = $("ugBody").querySelector('[data-ugcolour="underglowManual"] span');
+  if (tile) tile.style.background = swatch(ugSwatch("underglowManual"));
+}
+
+// Asks the car to run the picked effect on the underglow, or ("") to go back to the switch. The car
+// stops by itself a few seconds after the last ask, so the poll repeats it.
+async function showUgOnCar(repeat) {
+  if (tab !== "colours") ugShowing = false;
+  const want = tab === "colours" && ugShowing && cfg && !$("ugCard").hidden ? ugTry : "";
+  if (want === ugShown && !(repeat && want && Date.now() - ugAskedAt > PREVIEW_REPEAT_MS)) return;
+  ugShown = want;
+  ugAskedAt = Date.now();
+  try {
+    await api("/api/preview", {underglow: want});
+  } catch (e) {
+    ugShown = null;   // try again on the next poll
+  }
+}
+
+// The RC screen's list of what each position of an underglow switch does
+function ugPositionRows(i, a) {
+  const fx = ugEffects(), sw = cfg.underglow.switch;
+  return h("div", {class: "ugpos"}, Array.from({length: a.positions}, (_, p) => [
+    h("span", {"data-ugpos": i + ":" + p}, "Position " + (p + 1)),
+    select(fx, sw[p] || "off", UG_FX_LABELS, v => {
+      sw[p] = v;
+      change({underglow: {switch: sw}});
+    })]).flat());
+}
+
+// --- Colours ---
+const HUE_TRACK = "linear-gradient(90deg," + Array.from({length: 9}, (_, i) => rgb(rainbow(Math.min(255, i * 32), 255), 1)).join(",") + ")";
+
+function renderColours() {
+  const names = board.colours.filter(c => !UG_COLOURS.includes(c));
+  if (!names.includes(colour)) colour = names[0];
+  $("colGrid").replaceChildren(...names.map(name =>
+    h("button", {class: "ctile" + (name === colour ? " sel" : ""), type: "button", "data-colour": name,
+      onclick: () => { colour = name; renderColours(); }},
+      h("span", {style: "background:" + swatch(cfg.colours[name])}), label(COLOUR_LABELS, name))));
+  const c = cfg.colours[colour] || [0, 0, 0];
+  ["colH", "colS", "colV"].forEach((id, k) => $(id).value = c[k]);
+  $("colName").textContent = label(COLOUR_LABELS, colour);
+  const uses = [];
+  if (COLOUR_USES[colour]) uses.push(COLOUR_USES[colour]);
+  if (colour === "hazardFront" || colour === "hazardRear") {
+    const kinds = HAZARD_GROUPS.filter(g => hazardLamps()[g[0]]).map(g => g[1].toLowerCase());
+    const list = kinds.length > 1 ? kinds.slice(0, -1).join(", ") + " and " + kinds[kinds.length - 1] : kinds[0];
+    uses.push(!cfg.features.hazards || !list ? "The hazards, which are off in Setup"
+      : list.replace(/^./, c => c.toUpperCase()) + " at the " + (colour === "hazardRear" ? "back" : "front") +
+        " while the hazards flash");
+  }
+  const parts = {run: "running", fn: "function", dark: "dark"};
+  const lamps = cfg.lamps.flatMap(l => Object.keys(parts).filter(k => (k === "fn" ? fnSlot(l) : l[k]) === colour)
+    .map(k => l.name + " (" + parts[k] + ")"));
+  if (lamps.length) uses.push(lamps.length > 6 ? lamps.length + " lamp settings" : lamps.join(", "));
+  $("colUsed").textContent = uses.length ? "Used by: " + uses.join("; ") : "No lamp uses this colour yet.";
+  $("maxBrightness").value = cfg.maxBrightness;
+  $("maxBrightnessVal").textContent = cfg.maxBrightness;
+  paintColour();
+  renderUnderglow();
+  showColourOnCar();
+}
+
+// Asks the car to light only what uses the open colour, or ("") to go back to the normal lights.
+// The car stops by itself a few seconds after the last ask, so the poll repeats it.
+async function showColourOnCar(repeat) {
+  // Not while the Underglow card is showing an effect: the car would show the colour instead
+  const want = tab === "colours" && $("colOnCar").checked && cfg && !ugShowing ? colour : "";
+  if (want === colourShown && !(repeat && want && Date.now() - colourAskedAt > PREVIEW_REPEAT_MS)) return;
+  colourShown = want;
+  colourAskedAt = Date.now();
+  try {
+    await api("/api/preview", {colour: want});
+  } catch (e) {
+    colourShown = null;   // try again on the next poll
+  }
+}
+$("colOnCar").addEventListener("change", () => showColourOnCar());
+
+function paintColour() {
+  const [hu, sa, va] = cfg.colours[colour] || [0, 0, 0];
+  $("colHVal").textContent = hu;
+  $("colSVal").textContent = sa;
+  $("colVVal").textContent = va;
+  $("colSwatch").style.background = swatch([hu, sa, va]);
+  $("colH").style.setProperty("--trk", HUE_TRACK);
+  $("colS").style.setProperty("--trk", `linear-gradient(90deg,#fff,${rgb(rainbow(hu, 255), 1)})`);
+  $("colV").style.setProperty("--trk", `linear-gradient(90deg,#2b2e34,${rgb(rainbow(hu, sa), 1)})`);
+  const tile = $("colGrid").querySelector(`[data-colour="${colour}"] span`);
+  if (tile) tile.style.background = swatch([hu, sa, va]);
+}
+
+["colH", "colS", "colV"].forEach((id, k) => $(id).addEventListener("input", e => {
+  const c = (cfg.colours[colour] || [0, 0, 0]).slice();
+  c[k] = Number(e.target.value);
+  cfg.colours[colour] = c;
+  paintColour();
+  change({colours: {[colour]: c}}, true);
+}));
+
+$("maxBrightness").addEventListener("input", e => {
+  const v = Number(e.target.value);
+  $("maxBrightnessVal").textContent = v;
+  change({maxBrightness: v}, true);
+});
+
+// A − and a + button either side of each slider, for nudging to an exact value
+document.querySelectorAll(".slider input[type=range]").forEach(r => {
+  const nudge = by => {
+    const v = Math.max(Number(r.min), Math.min(Number(r.max), Number(r.value) + by));
+    if (v === Number(r.value)) return;
+    r.value = v;
+    r.dispatchEvent(new Event("input"));
+  };
+  r.before(h("button", {class: "step", type: "button", "aria-label": "Down one", onclick: () => nudge(-1)}, "−"));
+  r.after(h("button", {class: "step", type: "button", "aria-label": "Up one", onclick: () => nudge(1)}, "+"));
+});
+
+// --- RC ---
+function renderRc() {
+  const rc = st && st.rc;
+  $("rcProto").textContent = rc ? label(RX_LABELS, rc.protocol) + " · " + rc.channels + " ch" : "No receiver";
+  // Not while one of its lists is open: the status poll calls this on some screens
+  if (!$("rxPick").contains(document.activeElement)) renderRxPick();
+  $("noRc").hidden = !st || !!rc;
+  $("calCard").hidden = !calSpec(rc);
+  $("pwmCard").hidden = !rc || !!rc.raw;
+  $("dbCard").hidden = !rc;
+  if (rc && !$("deadband").contains(document.activeElement)) renderDeadband();
+  $("revCard").hidden = !rc;
+  if (rc) renderReverse(rc);
+  // A PWM receiver's CH3 and CH4 are AUX1 and AUX2
+  const numAux = !rc ? 0 : rc.raw ? Math.min(5, rc.channels - 3) : rc.protocol === "PWM" ? 2 : 0;
+  $("auxCard").hidden = numAux <= 0;
+  $("learn").hidden = !!learn;
+  $("learnHint").hidden = $("learnBtns").hidden = !learn;
+  if (!rc) return;
+  if (numAux > 0) {
+    const rows = [];
+    for (let i = 0; i < numAux; i++) rows.push(auxRow(i, rc.protocol === "PWM"));
+    $("auxRows").replaceChildren(...rows);
+  }
+  updateRc();
+}
+
+// The receiver type and channel count in config.json. The car reads them at boot, so the one in
+// use (the pill, from the status) can differ until a reboot.
+function renderRxPick() {
+  const rc = cfg.rc;
+  const type = select(board.protocols, rc.protocol, RX_LABELS, async v => {
+    const before = JSON.stringify(cfg.outputs) + cfg.ledPowerPin;
+    change(v === "SANWA" ? {rc: {protocol: v, channels: 4}} : {rc: {protocol: v}});
+    // Redraw the picker now, so SBUS gets its channel list straight away (renderRc() leaves the
+    // picker alone while one of its lists has focus, which this one still does)
+    renderRxPick();
+    renderRc();
+    await reloadCfg();   // picking PWM can move LED outputs off its pins
+    renderRxPick();
+    if (JSON.stringify(cfg.outputs) + cfg.ledPowerPin !== before) toast("Moved LED pins off the PWM inputs. Check them on Setup.", true);
+  });
+  let chans;
+  if (rc.protocol === "SBUS") {
+    const n = ["3", "4", "5", "6", "7", "8"];
+    chans = select(n, String(rc.channels), Object.fromEntries(n.map(x => [x, x + " channels"])), v => {
+      change({rc: {channels: Number(v)}});
+      renderRc();
+    });
+  } else {
+    chans = h("input", {type: "text", disabled: true, value: rc.protocol === "SANWA" ? "4 channels" : "Up to 4 inputs"});
+  }
+  $("rxPick").replaceChildren(field("Type", type), field("Channels", chans));
+
+  // board.pwmPins / pwmPinNames are in rc.pwmCal's order: throttle, steering, aux 1, aux 2
+  const pwm = board.pwmPins || [], pwmNames = board.pwmPinNames || [];
+  const pwmPin = i => pwmNames[i] || pinName(pwm[i]);
+  let hint = rc.protocol === "PWM"
+    ? "A wire for each: CH1 steering on " + pwmPin(1) + ", CH2 throttle on " + pwmPin(0) + ", CH3 Aux 1 on " + pwmPin(2) +
+      " and CH4 Aux 2 on " + pwmPin(3) + ". Aux 1 and Aux 2 are optional: set what they do under Switches and knobs. " +
+      "LEDs can't use those pins while the receiver is PWM."
+    : "CH1 steering, CH2 throttle, CH3 gyro, then AUX1 to AUX5." + (rc.protocol === "SANWA" ? " Sanwa sends 4 channels." : "");
+  const now = st && st.rc;
+  if (now && (now.protocol !== rc.protocol || (rc.protocol === "SBUS" && now.channels !== rc.channels))) {
+    hint += " The car uses " + label(RX_LABELS, now.protocol) + (now.protocol === "PWM" ? "" : ", " + now.channels +
+      " channels,") + " until it reboots.";
+  } else {
+    hint += " A change takes effect after a reboot.";
+  }
+  $("rxHint").textContent = hint;
+}
+
+function renderDeadband() {
+  const db = cfg.rc.deadband || {throttle: 0, steering: 0};
+  const input = k => numberInput(db[k], 0, board.rcDeadbandMax || 30, 1, v => change({rc: {deadband: {[k]: v}}}));
+  $("deadband").replaceChildren(field("Throttle (%)", input("throttle")), field("Steering (%)", input("steering")));
+}
+
+// Which channels can be reversed, as [rc.reverse index, name]: a serial receiver's channels, or a PWM
+// receiver's four inputs. Its CH3 / CH4 are AUX1 / AUX2, so they use AUX1's and AUX2's switches.
+function reversible(rc) {
+  if (rc.raw) return rc.raw.map((v, i) => [i, "CH" + (i + 1) + " " + CHANNEL_NAMES[i]]);
+  return [[0, "CH1 Steering"], [1, "CH2 Throttle"], [3, "CH3 Aux 1"], [4, "CH4 Aux 2"]];
+}
+function isReversed(ch) {
+  return !!(cfg.rc.reverse && cfg.rc.reverse[ch]);
+}
+
+let revKey = "";
+function renderReverse(rc) {
+  const chans = reversible(rc);
+  // Only when something changed, so a tap on a switch isn't lost to the status poll redrawing it
+  const key = JSON.stringify([chans, cfg.rc.reverse]);
+  if (key === revKey || $("revRows").contains(document.activeElement)) return;
+  revKey = key;
+  $("revRows").replaceChildren(...chans.map(([ch, name]) => switchRow(name, null, isReversed(ch), on => {
+    const rev = Array.from({length: 8}, (v, i) => isReversed(i));
+    rev[ch] = on;
+    change({rc: {reverse: rev}});
+    toast(name + (on ? " reversed" : " back to normal"));
+  })));
+}
+
+// One aux channel's job. A PWM receiver's AUX1 / AUX2 are its CH3 / CH4; a serial receiver's are CH4 / CH5.
+function auxRow(i, pwm) {
+  const a = cfg.rc.aux[i];
+  const live = h("span", {class: "sub", "data-aux": i});
+  const hint = h("p", {class: "hint"}, AUX_HINTS[a.fn] || "");
+  const counts = ["2", "3", "4", "5", "6", "7", "8", "9"];
+  const positions = select(counts, String(a.positions), Object.fromEntries(counts.map(n => [n, n + " positions"])), v => {
+    a.positions = Number(v);
+    change({rc: {aux: cfg.rc.aux}});
+    if (a.fn === "underglow") renderRc();   // one effect row per position
+  });
+  const fn = select(board.auxFunctions, a.fn, AUX_LABELS, v => {
+    a.fn = v;
+    change({rc: {aux: cfg.rc.aux}});
+    renderRc();
+  });
+  const showPositions = a.fn !== "none" && a.fn !== "underglowHue";
+  // The underglow knob turns the Knob colour's hue or the underglow brightness (config.json underglow.knob)
+  const knob = a.fn === "underglowHue" && cfg.underglow &&
+    select(["hue", "brightness"], cfg.underglow.knob || "hue", {hue: "Turns the hue", brightness: "Turns brightness"},
+      v => change({underglow: {knob: v}}));
+  return h("div", {class: "stack"},
+    h("div", {class: "head"}, h("h3", null, "AUX" + (i + 1) + " (CH" + (i + (pwm ? 3 : 4)) + ")"), live),
+    h("div", {class: showPositions || knob ? "auxsel" : "stack"}, fn, showPositions && positions, knob),
+    a.fn !== "none" && hint,
+    a.fn === "underglow" && cfg.underglow && ugPositionRows(i, a));
+}
+
+function updateRc() {
+  const rc = st && st.rc;
+  $("noSignal").hidden = !rc || rc.signal !== false;
+  $("lostWhy").textContent = rc && rc.lostWhy ? ": " + rc.lostWhy : "";
+  $("rxLink").hidden = !rc || !rc.link;
+  if (rc && rc.link) $("rxLink").textContent = linkText(rc);
+  if (!rc) return;
+  $("revBars").replaceChildren(...(rc.raw ? liveBars().slice(0, 2) : []));
+  if (!rc.raw) {
+    $("pwmBars").replaceChildren(...liveBars());
+    if (rc.us) {
+      const n = rc.neutralUs || [];
+      const us = v => v ? v + " µs" : "no signal";
+      $("pwmUs").textContent = "Steering " + us(rc.us[1]) + " (neutral " + n[1] + "), throttle " + us(rc.us[0]) +
+        " (neutral " + n[0] + "), aux 1 " + us(rc.us[2]) + ", aux 2 " + us(rc.us[3]) + " · " + rc.capture;
+    }
+  }
+  $("serialNeutral").hidden = !rc.raw || !rc.neutral;
+  if (rc.raw && rc.neutral) $("serialNeutral").textContent = rc.neutralLearning
+    ? "Measuring the throttle and steering centre, keep the sticks still"
+    : "Centre: steering " + rc.neutral[0] + ", throttle " + rc.neutral[1] +
+      ". Measured as the receiver starts and when ranges are saved, so leave the sticks centred at power-up.";
+  const cs = calSpec(rc);
+  if (!cs) return;
+  if (learn) cs.now.forEach((v, i) => {
+    learn.lo[i] = Math.min(learn.lo[i], v);
+    learn.hi[i] = Math.max(learn.hi[i], v);
+  });
+  const lo = cs.min, span = cs.max - cs.min;
+  const at = v => Math.max(0, Math.min(100, (v - lo) / span * 100));
+  $("calState").textContent = learn ? "Learning…" : "";
+  $("calBars").replaceChildren(...(cs.order || cs.now.map((v, i) => i)).map(i => {
+    const v = cs.now[i];
+    const [a, b] = learn ? [learn.lo[i], learn.hi[i]] : cfg.rc[cs.key][i];
+    return h("div", {class: "barrow"}, h("span", null, cs.names[i]),
+      h("div", {class: "track"}, h("b", {class: "band", style: `left:${at(a)}%;width:${at(b) - at(a)}%`}),
+        h("i", {style: `left:${at(v)}%`})),
+      h("span", null, a + "–" + b));
+  }));
+  document.querySelectorAll("[data-aux]").forEach(s => {
+    const i = +s.dataset.aux, v = rc.aux && rc.aux[i], a = cfg.rc.aux[i];
+    s.textContent = v === undefined || a.fn === "none" ? "" :
+      v === null ? "No signal on this wire" :
+      a.fn === "underglowHue" ? "Knob at " + v : "Position " + (v + 1) + " of " + a.positions;
+  });
+  document.querySelectorAll("[data-ugpos]").forEach(s => {
+    const [i, p] = s.dataset.ugpos.split(":").map(Number);
+    s.classList.toggle("on", !!rc.aux && rc.aux[i] === p);
+  });
+}
+
+// One line on how a serial receiver's link is doing (rc.link from the car), so a dead or
+// stuck receiver can be told apart from a wiring or receiver-type problem.
+function linkText(rc) {
+  const l = rc.link, sbus = rc.protocol === "SBUS";
+  const plural = (n, one) => n + " " + one + (n === 1 ? "" : "s");
+  if (!l.fps) {
+    const what = l.frames ? "No frames for " + Math.round((l.frameAgeMs || 0) / 1000) + " s" : "No frames since power-up";
+    return what + ". " + (l.uartErrors || l.badFrames
+      ? "Something is arriving on the RX pin but it doesn't read as " + rc.protocol + ": check the receiver's output is set to " + rc.protocol + "."
+      : "Nothing is arriving on the RX pin: check the wire and that the receiver has power.");
+  }
+  let t = l.fps + " frames/s";
+  if (sbus) {
+    t += " · " + plural(l.lostFrames, "lost frame") + " · failsafe " + (l.failsafe ? "ON" : "off");
+    if (l.failsafe) t += " (the receiver has lost the transmitter)";
+    else if (l.lostFlag) t += " · the receiver is missing frames from the transmitter";
+  }
+  if (l.badFrames) t += " · " + plural(l.badFrames, "broken frame") + " skipped";
+  if (l.uartErrors) t += " · " + plural(l.uartErrors, "serial error");
+  return t;
+}
+
+// What range learning works on: a serial receiver's channels (receiver units), or a PWM
+// receiver's four inputs (µs). Null while there's nothing to learn from. A PWM receiver's ranges
+// are stored throttle, steering, aux 1, aux 2 (rc.pwmCal); order lists them by channel for the bars.
+function calSpec(rc) {
+  const sanwa = rc && rc.protocol === "SANWA" && board.sanwaCalMax;
+  if (rc && rc.raw) return {now: rc.raw, key: "cal", min: sanwa ? board.sanwaCalMin : board.rcCalMin,
+    max: sanwa ? board.sanwaCalMax : board.rcCalMax, minSpan: board.rcCalMinSpan,
+    names: rc.raw.map((v, i) => "CH" + (i + 1) + " " + CHANNEL_NAMES[i] + (isReversed(i) ? " ⇄" : ""))};
+  if (rc && rc.us && cfg.rc.pwmCal) return {now: rc.us, key: "pwmCal", min: board.pwmCalMin, max: board.pwmCalMax,
+    minSpan: board.pwmCalMinSpan, order: [1, 0, 2, 3],
+    names: [[1, "CH2 Throttle"], [0, "CH1 Steering"], [3, "CH3 Aux 1"], [4, "CH4 Aux 2"]].map(([r, n]) => n + (isReversed(r) ? " ⇄" : ""))};
+  return null;
+}
+
+$("learn").addEventListener("click", () => {
+  const cs = calSpec(st && st.rc);
+  if (!cs) return;
+  learn = {lo: cs.now.slice(), hi: cs.now.slice()};
+  renderRc();
+});
+$("learnCancel").addEventListener("click", () => {
+  learn = null;
+  renderRc();
+});
+$("learnSave").addEventListener("click", () => {
+  const cs = calSpec(st && st.rc);
+  if (!cs || !learn) return;
+  const cal = cfg.rc[cs.key].map(p => p.slice()), kept = [];
+  learn.lo.forEach((l, i) => {
+    const a = Math.max(l, cs.min), b = Math.min(learn.hi[i], cs.max);
+    if (b - a >= cs.minSpan) cal[i] = [a, b];
+    else kept.push(cs.names[i]);
+  });
+  learn = null;
+  change({rc: {[cs.key]: cal}}, true);
+  renderRc();
+  const centre = kept.length < cal.length ? ". Measuring the centre, keep the sticks still" : "";
+  toast((kept.length ? "Saved. " + kept.join(", ") + " didn't move, so kept " + (kept.length > 1 ? "their ranges" : "its range")
+                     : "Ranges saved") + centre);
+});
+
+// --- Setup ---
+function pinName(gpio) {
+  const p = board.pins.find(p => p.gpio === gpio);
+  return p ? (p.label ? p.label + " (GPIO" + gpio + ")" : "GPIO" + gpio) : "no pin";
+}
+
+// The pin choices for one output (or "power"): pins another output or the receiver has are greyed out
+function pinSelect(current, owner, onpick) {
+  const used = {};
+  if (owner !== "power") used[cfg.ledPowerPin] = "LED power";
+  for (const id of board.outputs) {
+    if (id !== owner && cfg.outputs[id].count > 0) used[cfg.outputs[id].pin] = label(OUTPUT_LABELS, id);
+  }
+  const opts = board.pins.map(p => {
+    const pwmInput = cfg.rc.protocol === "PWM" && (board.pwmPins || []).includes(p.gpio);
+    const why = (pwmInput && "PWM receiver input") || used[p.gpio];
+    return h("option", {value: p.gpio, disabled: !!why && p.gpio !== current}, pinName(p.gpio) + (why ? ", " + why : ""));
+  });
+  if (!board.pins.some(p => p.gpio === current)) opts.unshift(h("option", {value: current}, "Not set"));
+  const s = h("select", {onchange: e => onpick(Number(e.target.value))}, opts);
+  s.value = current;
+  return s;
+}
+
+function numberInput(value, min, max, step, onset) {
+  return h("input", {type: "number", inputMode: "numeric", value, min, max, step, onchange: e => {
+    let v = Math.round(Number(e.target.value) / step) * step;
+    v = Math.max(min, Math.min(max, isNaN(v) ? value : v));
+    e.target.value = v;
+    onset(v);
+  }});
+}
+
+// The colour-order test: the car shows pure red, then pure green, on one output, and the colours
+// seen give the order the strip really uses. Each letter of the order is the colour sent in that
+// place, and the strip shows what's sent in that place as its own colour, so the right order is the
+// current one with each letter swapped for the colour seen in that letter's step (see main.cpp's
+// LED_SET_COLOR_ORDER notes). Blue is whichever is left, and a last step checks it.
+const RGB_SHOW = ["red", "green", "blue"];
+const RGB_NAMES = {R: "Red", G: "Green", B: "Blue"};
+const RGB_SWATCH = {R: "#e5352b", G: "#2fa24a", B: "#2a6fdb"};
+
+function startOrderTest(id) {
+  orderTest = {id, step: 0, seen: [], from: null};
+  renderSetup();
+  showOrderTest();
+}
+
+function endOrderTest(text) {
+  orderTest = null;
+  api("/api/preview", {output: ""}).catch(() => {});
+  if (tab === "setup") renderSetup();
+  if (text) toast(text);
+}
+
+// The car stops the test by itself a few seconds after the last ask, so the poll repeats it
+async function showOrderTest() {
+  if (!orderTest) return;
+  try {
+    await api("/api/preview", {output: orderTest.id, show: RGB_SHOW[orderTest.step]});
+  } catch (e) {
+    toast("Couldn't reach the car: " + e.message, true);
+  }
+}
+
+async function orderTestAnswer(seen) {
+  const t = orderTest, order = testOrder(t.id);
+  if (t.step === 0) {
+    t.seen = [seen];
+    t.step = 1;
+  } else if (t.seen[0] === seen) {
+    toast("Red and green can't both look " + label(RGB_NAMES, seen).toLowerCase() + ". Let's start again.", true);
+    t.step = 0;
+    t.seen = [];
+  } else {
+    const map = {R: t.seen[0], G: seen, B: "RGB".replace(t.seen[0], "").replace(seen, "")};
+    const right = [...order].map(c => map[c]).join("");
+    if (right === order) return endOrderTest("The colour order is right: " + order);
+    t.from = order;
+    t.step = 2;
+    const saving = setTestOrder(t.id, right);   // cfg changes straight away
+    renderSetup();
+    await saving;   // so the car shows blue in the new order
+    return showOrderTest();
+  }
+  renderSetup();
+  showOrderTest();
+}
+
+function orderTestPanel() {
+  const t = orderTest, where = testWhere(t.id);
+  const cancel = h("button", {type: "button", class: "btn small", onclick: () => endOrderTest()}, "Stop the test");
+  if (t.step === 2) {
+    return h("div", {class: "note"},
+      h("b", null, "Changed the colour order from " + t.from + " to " + testOrder(t.id)),
+      h("span", null, where + " should be blue now. Is it?"),
+      h("div", {class: "row"},
+        h("button", {type: "button", class: "btn small primary",
+          onclick: () => endOrderTest("Colour order set to " + testOrder(t.id))}, "Yes, blue"),
+        h("button", {type: "button", class: "btn small", onclick: () => startOrderTest(t.id)}, "No, start again")));
+  }
+  return h("div", {class: "note"},
+    h("b", null, "Colour order test, step " + (t.step + 1) + " of 2"),
+    h("span", null, where + " should be " + RGB_SHOW[t.step] + " now. What colour do they show?"),
+    h("div", {class: "row rgbpick"}, ...Object.keys(RGB_NAMES).map(c =>
+      h("button", {type: "button", class: "btn small", onclick: () => orderTestAnswer(c)},
+        h("i", {style: "background:" + RGB_SWATCH[c]}), RGB_NAMES[c]))),
+    cancel,
+    h("span", {class: "hint"}, t.id === "onboard" ? "Nothing lit? It needs the PixelDrift LED driver."
+      : "Nothing lit? Check the pin, chipset and LED count. Changes to those need a reboot."));
+}
+
+// ---- Profiles ----
+async function loadProfiles() {
+  try {
+    profiles = await api("/api/profiles");
+  } catch (e) {
+    profiles = {profiles: [], current: "", error: e.message};
+  }
+  if (tab === "setup" && cfg && board) renderProfiles();
+}
+
+// A button that needs a second tap within 4 s: `key` says which one is armed
+function twoTap(key, text, again, act, cls) {
+  const armed = profileArmed && profileArmed.key === key;
+  return h("button", {type: "button", class: "btn small" + (cls ? " " + cls : ""), onclick: () => {
+    if (!(profileArmed && profileArmed.key === key)) {
+      if (profileArmed) clearTimeout(profileArmed.timer);
+      profileArmed = {key, timer: setTimeout(() => { profileArmed = null; renderProfiles(); }, 4000)};
+      return renderProfiles();
+    }
+    clearTimeout(profileArmed.timer);
+    profileArmed = null;
+    act();
+  }}, armed ? again : text);
+}
+
+async function profileDo(body, done) {
+  await settled();   // so a save includes every change made on the page
+  try {
+    const r = await api("/api/profiles", body);
+    await done(r);
+    if (st) updateHeader();
+  } catch (e) {
+    toast(e.message, true);
+  }
+  loadProfiles();
+}
+
+function renderProfiles() {
+  const box = $("profiles");
+  if (!profiles) return box.replaceChildren(h("p", {class: "hint"}, "Reading the profiles…"));
+  const cur = (cfg.profile || "").toLowerCase();
+  const rows = profiles.profiles.map(name => h("div", {class: "profrow"},
+    h("span", null, name, name.toLowerCase() === cur && h("small", null, " · last used")),
+    twoTap("load:" + name, "Load", "Tap to load", () => profileDo({load: name}, async r => {
+      cfg = await api("/api/config");
+      $("rebootBox").hidden = !r.reboot;
+      render();
+      toast("Loaded " + name + (r.reboot ? ". Reboot to use all of it." : ""));
+    })),
+    twoTap("delete:" + name, "Delete", "Tap to delete", () => profileDo({delete: name}, async () => {
+      cfg = await api("/api/config");
+      toast("Deleted " + name);
+    }), "danger")));
+  if (profiles.error) rows.push(h("p", {class: "hint"}, "Couldn't read the profiles: " + profiles.error));
+  else if (!rows.length) rows.push(h("p", {class: "hint"}, "No profiles yet. Save these settings as one below."));
+
+  const max = board.maxProfiles || 8;
+  const input = h("input", {type: "text", maxLength: board.profileNameLen || 24, autocomplete: "off",
+    placeholder: "Name, e.g. S15 body", value: profileDraft !== null ? profileDraft : cfg.profile || "",
+    oninput: e => profileDraft = e.target.value});
+  const save = () => {
+    const name = input.value.trim();
+    if (!name) return toast("Give the profile a name first", true);
+    const same = profiles.profiles.find(n => n.toLowerCase() === name.toLowerCase());
+    if (!same && profiles.profiles.length >= max) return toast("There's room for " + max + " profiles. Delete one first.", true);
+    const key = "save:" + name.toLowerCase();
+    if (same && !(profileArmed && profileArmed.key === key)) {
+      if (profileArmed) clearTimeout(profileArmed.timer);
+      profileArmed = {key, name: same, timer: setTimeout(() => { profileArmed = null; renderProfiles(); }, 4000)};
+      return renderProfiles();
+    }
+    if (profileArmed) clearTimeout(profileArmed.timer);
+    profileArmed = null;
+    profileDraft = null;
+    profileDo({save: name}, async () => {
+      cfg = await api("/api/config");
+      render();
+      toast((same ? "Replaced " : "Saved as ") + name);
+    });
+  };
+  const replacing = profileArmed && profileArmed.key.startsWith("save:");
+  input.addEventListener("keydown", e => { if (e.key === "Enter") save(); });
+  box.replaceChildren(...rows,
+    h("h3", null, "Save these settings as a profile"),
+    h("div", {class: "profrow"}, input,
+      h("button", {type: "button", class: "btn small primary", onclick: save}, replacing ? "Tap to replace" : "Save")));
+  if (replacing) box.append(h("p", {class: "hint"}, "There's already a profile called " + profileArmed.name + ". Tap again to replace it."));
+}
+
+// Setup > Features: which lamp types flash with the hazards. At least one stays picked.
+function hazardPicker() {
+  const on = hazardLamps();
+  return h("div", {class: "hazpick"}, h("span", null, "Flash with the hazards (front lamps in Hazard front, back lamps in Hazard rear)"),
+    h("div", {class: "row"}, HAZARD_GROUPS.map(([k, text]) =>
+      h("button", {type: "button", class: "btn small", "aria-pressed": on[k] ? "true" : "false", onclick: () => {
+        const next = {...on, [k]: !on[k]};
+        if (!HAZARD_GROUPS.some(g => next[g[0]])) return toast("Keep at least one, or switch Hazards when idle off", true);
+        change({features: {hazardLamps: next}});
+        renderSetup();
+      }}, text))));
+}
+
+function renderSetup() {
+  renderProfiles();
+  const outs = [];
+  const lamps = cfg.lamps.length;
+  const chipLabels = Object.fromEntries(board.chips.map(c => [c, CHIP_LABELS[c] || c]));
+  for (const id of ["carRgbw", "carRgb", "underglow", "spectator"]) {
+    const o = cfg.outputs[id];
+    const set = c => { change({outputs: {[id]: c}}); renderSetup(); };
+    let count;
+    if (id === "carRgbw") count = numberInput(o.count, 0, lamps, 1, v => {
+      change({outputs: {carRgbw: {count: v}, carRgb: {count: lamps - v}}});
+      renderSetup();
+    });
+    else if (id === "carRgb") count = h("input", {type: "text", value: lamps - cfg.outputs.carRgbw.count + " (the rest)", disabled: true});
+    else if (id === "spectator") count = numberInput(o.count, 0, board.maxSpectator || 20, 1, v => set({count: v}));
+    else count = numberInput(o.count, 0, board.maxUnderglow, 2, v => set({count: v}));
+    outs.push(h("h3", null, label(OUTPUT_LABELS, id) + (o.count ? "" : " (not used)")),
+      h("div", {class: "grid2"},
+        field("Pin", pinSelect(o.pin, id, v => set({pin: v}))),
+        field("LEDs", count),
+        field("Chipset", select(board.chips, o.chip, chipLabels, v => set({chip: v}))),
+        field("Colour order", select(board.orders, o.order, null, v => set({order: v}))),
+        field("mA per LED, full white", numberInput(o.mA ?? 0, 0, 255, 1, v => set({mA: v})))));
+    if (o.count > 0 && id !== "carRgbw" && RGBW_CHIPS.includes(o.chip))
+      outs.push(h("p", {class: "hint"}, o.chip + " LEDs are RGBW, so they belong on the RGBW part of the car strip. " +
+        "Here they'd get 3 bytes each instead of 4 and show the wrong colours."));
+    if (o.count > 0) outs.push(orderTest && orderTest.id === id ? orderTestPanel()
+      : h("button", {type: "button", class: "btn small", onclick: () => startOrderTest(id)}, "Test the colour order"));
+  }
+  outs.push(h("h3", null, "LED power switch"),
+    field("Pin", pinSelect(cfg.ledPowerPin, "power", v => { change({ledPowerPin: v}); renderSetup(); })));
+  // One driver per build since 1.12.0 (PixelDrift RMT on the S3, FastLED's elsewhere), so no picker
+  const drivers = board.ledDrivers || ["FastLED"];
+  outs.push(h("h3", null, "LED driver"),
+    h("p", {class: "hint"}, drivers.includes("PixelDrift")
+      ? "PixelDrift RMT sends two strips at a time with bigger buffers, so a late refill can't put a colour on " +
+        "the wrong LED."
+      : "This board uses FastLED's driver."),
+    h("p", {class: "hint", id: "ledDriverNow"}, ledDriverText()));
+  if (board.onboardLedPin !== undefined) outs.push(...onboardLedSection());
+  $("outputs").replaceChildren(...outs);
+
+  const pw = cfg.power || {limitMa: 0, boardMa: 0, carFirst: true};
+  const setPower = c => change({power: c});
+  $("power").replaceChildren(
+    h("div", {class: "grid2"},
+      field("Limit (mA)", numberInput(pw.limitMa, 0, board.powerLimitMaxMa || 20000, 50, v => setPower({limitMa: v}))),
+      field("Board, Wi-Fi on (mA)", numberInput(pw.boardMa, 0, board.powerBoardMaxMa || 1000, 10, v => setPower({boardMa: v})))),
+    switchRow("Keep the car lamps bright", "Over the limit, dim the underglow and spectator lights first",
+      pw.carFirst, v => setPower({carFirst: v})));
+
+  const f = cfg.features;
+  const feature = (k, text, small) => switchRow(text, small, f[k], v => change({features: {[k]: v}}));
+  $("features").replaceChildren(
+    feature("turnSignals", "Turn signals", "Flash the turn lamps when steering"),
+    feature("neons", "Underglow", "Light the underglow"),
+    feature("spectator", "Spectator lights", "A throttle and brake meter on its own LED bar (set its LEDs under LED outputs)"),
+    feature("hazards", "Hazards when idle", "Flash the lamps picked below when the car sits still"),
+    hazardPicker(),
+    feature("hidHeadlights", "HID-style headlights", "Headlights fade up past full brightness, then settle"),
+    feature("fogLamps", "Fog lamps", "Not used by the lights yet"));
+
+  const t = cfg.timings;
+  const timing = (k, text, unit, scale, min, max) => field(text + " (" + unit + ")",
+    numberInput(t[k] / scale, min, max, 1, v => change({timings: {[k]: v * scale}})));
+  $("timings").replaceChildren(
+    timing("hazardIdleMs", "Hazards start after", "s", 1000, 1, 3600),
+    timing("hazardBlinkMs", "Hazard flash", "ms", 1, 50, 10000),
+    timing("turnBlinkMs", "Turn signal flash", "ms", 1, 50, 10000),
+    timing("turboTrigger", "Turbo above", "% throttle", 1, 1, 100),
+    timing("specFullPct", "Spectator bar full at", "% throttle or brake", 1, 10, 100),
+    timing("specTurboPct", "Spectator turbo flash above", "% throttle", 1, 10, 101),
+    timing("specFlashMs", "Spectator flash", "ms", 1, 20, 2000),
+    timing("lightsIdleOffMs", "Lights off when idle", "s", 1000, 0, 86400));
+  $("timings").append(h("p", {class: "hint", style: "grid-column:1/-1"},
+    "Lights off when idle only applies without a lights switch on an aux channel. " +
+    "A spectator turbo flash of 101% never flashes."));
+
+  const w = cfg.wifi;
+  const pass = h("input", {type: "password", value: w.password, placeholder: "None (open network)", autocomplete: "new-password",
+    onchange: e => {
+      const v = e.target.value;
+      if (v && v.length < 8) {
+        toast("A password needs 8 or more characters", true);
+        e.target.value = w.password;
+        return;
+      }
+      change({wifi: {password: v}});
+    }});
+  // The car's Wi-Fi is always PixelDrift-XXXX: only the end (wifi.suffix) is set here. Empty = the
+  // chip's own 4 hex digits, which the car sends as wifi.chipSuffix.
+  const chip = st && st.wifi && st.wifi.chipSuffix || "";
+  const suffix = h("input", {type: "text", id: "sfxIn", value: w.suffix || "", maxLength: 4, autocomplete: "off",
+    autocapitalize: "off", spellcheck: false, placeholder: chip || "XXXX", "aria-label": "End of the network name",
+    oninput: e => {   // letters and digits only, as they're typed
+      const v = e.target.value.replace(/[^A-Za-z0-9]/g, "").slice(0, 4);
+      if (v !== e.target.value) e.target.value = v;
+    },
+    onchange: e => {
+      const v = e.target.value.trim();
+      if (!/^[A-Za-z0-9]{0,4}$/.test(v)) {
+        toast("Use up to 4 letters or numbers", true);
+        e.target.value = w.suffix || "";
+        return;
+      }
+      change({wifi: {suffix: v}});
+    }});
+  $("wifi").replaceChildren(
+    field("Network name", h("div", {class: "ssidrow"}, h("span", null, "PixelDrift-"), suffix)),
+    h("p", {class: "hint"}, "Only the end of the name can change: up to 4 letters or numbers. Leave it empty for the chip's own, ",
+      h("span", {id: "chipSfx"}, chip || "XXXX"), "."),
+    field("Password", pass),
+    h("label", {class: "switchrow", style: "min-height:32px;font-size:14px"}, "Show password",
+      h("input", {type: "checkbox", class: "sw", onchange: e => pass.type = e.target.checked ? "text" : "password"})),
+    field("Seconds to join after power-up", numberInput(w.apWindowS, 10, 600, 1, v => change({wifi: {apWindowS: v}}))));
+
+  const menu = cfg.page && cfg.page.menu === "top" ? "top" : "bottom";
+  $("page").replaceChildren(field("Menu bar", select(["bottom", "top"], menu, {bottom: "Bottom of the screen", top: "Top of the screen"},
+    v => { change({page: {menu: v}}); placeMenu(v); })));
+
+  renderFirmware();
+}
+
+$("adv").addEventListener("toggle", () => {
+  if ($("adv").open) $("cfgText").value = JSON.stringify(cfg, null, 2);
+});
+
+async function applyJson(text, what) {
+  let json;
+  try {
+    json = JSON.parse(text);
+  } catch (e) {
+    return toast("That isn't valid JSON: " + e.message, true);
+  }
+  try {
+    const r = await api("/api/config", json);
+    $("rebootBox").hidden = !r.reboot;
+    cfg = await api("/api/config");
+    if ($("adv").open) $("cfgText").value = JSON.stringify(cfg, null, 2);
+    render();
+    toast(what + (r.reboot ? ". Reboot to use all of it." : ""));
+  } catch (e) {
+    toast("Couldn't save: " + e.message, true);
+  }
+}
+
+// The export's file name, the same one the board puts in its Content-Disposition header:
+// pixeldrift-<profile>.json, or pixeldrift-config.json with no profile loaded. It goes on the
+// link as well, so the name holds in a browser or download manager that ignores the header.
+function exportName() {
+  const name = (cfg && cfg.profile || "").replace(/[^A-Za-z0-9_]+/g, "-").replace(/^-+|-+$/g, "");
+  return "pixeldrift-" + (name || "config") + ".json";
+}
+$("export").addEventListener("click", e => e.currentTarget.download = exportName());
+
+$("apply").addEventListener("click", () => applyJson($("cfgText").value, "Saved"));
+$("reload").addEventListener("click", async () => {
+  try {
+    cfg = await api("/api/config");
+    $("cfgText").value = JSON.stringify(cfg, null, 2);
+    render();
+  } catch (e) {
+    toast("Couldn't read the settings: " + e.message, true);
+  }
+});
+$("import").addEventListener("change", async e => {
+  const file = e.target.files[0];
+  e.target.value = "";
+  if (file) applyJson(await file.text(), "Imported " + file.name);
+});
+
+// ---------- buttons that end the visit ----------
+function finish(text, comingBack) {
+  finished = true;
+  restartFrom = st && st.boot || 0;
+  syncLive();
+  document.body.classList.add("finished");
+  $("bye").hidden = false;
+  $("byeText").textContent = text;
+  $("pill").className = "pill grey";
+  $("pill").lastChild.textContent = comingBack ? "Rebooting" : "Wi-Fi off";
+  $("savePill").hidden = true;
+  if (comingBack) setTimeout(waitForCar, 5000);
+}
+
+// After a reboot, come back by itself once the phone is on the car's Wi-Fi again. The car takes a
+// moment to restart, so an answer with the same boot number is still the old run: keep waiting.
+let restartFrom = 0;     // the car's boot number when the page asked it to restart
+async function waitForCar() {
+  try {
+    const s = await api("/api/status");
+    if (restartFrom && s.boot === restartFrom) return setTimeout(waitForCar, 1000);
+    location.reload();
+  } catch (e) {
+    setTimeout(waitForCar, 2000);
+  }
+}
+
+async function post(path) {
+  await api(path, null);
+}
+
+$("done").addEventListener("click", async () => {
+  try {
+    await post("/api/exit");
+    finish("Wi-Fi is off and the lights are running. Switch the car off and on to change settings again.");
+  } catch (e) {
+    toast("Couldn't reach the car: " + e.message, true);
+  }
+});
+
+function rebootText() {
+  return "Rebooting. Join the car's Wi-Fi again within " + (cfg ? cfg.wifi.apWindowS : 120) +
+    " seconds of it starting, and this page comes back by itself.";
+}
+
+document.querySelectorAll("[data-action=reboot]").forEach(b => b.addEventListener("click", async () => {
+  try {
+    await post("/api/reboot");
+    finish(rebootText(), true);
+  } catch (e) {
+    toast("Couldn't reach the car: " + e.message, true);
+  }
+}));
+
+// Two taps, so a stray one can't wipe the settings
+let resetArmed = 0;
+$("reset").addEventListener("click", async () => {
+  const b = $("reset");
+  if (!resetArmed) {
+    b.textContent = "Tap again to reset every setting";
+    resetArmed = setTimeout(() => { resetArmed = 0; b.textContent = "Factory reset"; }, 4000);
+    return;
+  }
+  clearTimeout(resetArmed);
+  resetArmed = 0;
+  try {
+    await post("/api/reset");
+    finish("Back to the firmware's settings. " + rebootText(), true);
+  } catch (e) {
+    b.textContent = "Factory reset";
+    toast("Couldn't reach the car: " + e.message, true);
+  }
+});
+
+// ---------- firmware update ----------
+let ota = null;          // GET /api/update: running version, room for an update, "go back"
+let fwFile = null;       // the firmware file picked, once it has passed the checks below
+let fwInfo = null;       // {board, version} found in it
+let updating = false;    // an upload is under way
+let fwBackArmed = 0;
+
+async function loadOta() {
+  try { ota = await api("/api/update"); } catch (e) { /* offline: the header shows it */ }
+  renderFirmware();
+  // Say once, on whichever screen is open, how the update before this restart went: a popup that
+  // stays until its button is pressed (then it's not shown again for this start of the car)
+  const r = otaResult();
+  if (r && ota.boot && !seen("otaSeen", ota.boot)) showOtaPopup(r);
+}
+
+function showOtaPopup(r) {
+  $("otaPop").className = r.bad ? "bad" : "good";
+  $("otaPopTitle").textContent = r.bad ? "Firmware update failed"
+    : ota.last && ota.last.result === "wentBack" ? "Went back" : "Firmware updated";
+  $("otaPopText").textContent = r.text;
+  $("otaPopOk").textContent = r.bad ? "That's a shitter" : "Proper job";
+  $("otaPop").hidden = false;
+  $("otaPopOk").focus();
+}
+$("otaPopOk").addEventListener("click", () => {
+  $("otaPop").hidden = true;
+  if (ota && ota.boot) markSeen("otaSeen", ota.boot);
+});
+
+// Whether this browser has already dealt with `value` under `key` (storage can be off in private
+// tabs: then it says it each time)
+function seen(key, value) {
+  try { return localStorage.getItem(key) === String(value); } catch (e) { return false; }
+}
+function markSeen(key, value) {
+  try { localStorage.setItem(key, String(value)); } catch (e) { /* no storage */ }
+}
+
+// How the last update or "go back" went, from GET /api/update's "last" (worked out by the car when
+// it started): {text, bad}, or null if this start didn't follow one
+function otaResult() {
+  const l = ota && ota.last;
+  const now = ota && ota.version;
+  if (!l) return ota && ota.failed ? {text: "Firmware " + ota.failed + " didn't start, so the car went back to " + now + ".", bad: true} : null;
+  const to = l.to || "the new firmware";
+  if (l.result === "updated") return {text: "Update worked: firmware " + now + " is running" + (l.from && l.from !== now ? " (was " + l.from + ")." : "."), bad: false};
+  if (l.result === "wentBack") return {text: "Went back to firmware " + now + (l.from && l.from !== now ? " (from " + l.from + ")." : "."), bad: false};
+  if (l.result === "rolledBack") return {text: "Update failed: firmware " + to + " didn't start, so the car went back to " + now + ".", bad: true};
+  return {text: "Update didn't take: the car restarted on firmware " + now + ", not " + to + ".", bad: true};
+}
+
+function renderFirmware() {
+  $("fw").textContent = buildText(st);
+  $("fwAuto").textContent = ota && ota.autoRollback ? " New firmware that doesn't start is swapped back by itself." : "";
+  const r = otaResult();
+  $("fwResult").hidden = !r;
+  if (r) {
+    $("fwResult").textContent = r.text;
+    $("fwResult").className = "note " + (r.bad ? "bad" : "good");
+  }
+  $("fwPick").hidden = updating;
+  $("fwChosen").hidden = updating || !fwFile;
+  $("fwProgress").hidden = !updating;
+  if (fwFile) {
+    $("fwName").textContent = fwFile.name + ": firmware " + fwInfo.version + " for this board, " +
+      Math.round(fwFile.size / 1024) + " KB";
+    $("fwInstall").textContent = "Install " + fwInfo.version;
+  }
+  const back = $("fwBack");
+  back.hidden = updating || !(ota && ota.canGoBack);
+  if (!fwBackArmed) back.textContent = ota && ota.previous ? "Go back to " + ota.previous : "Go back to the previous firmware";
+}
+
+// "PDFW1:<board>;<version>;", which every PixelDrift firmware carries (FIRMWARE_TAG in main.cpp).
+// The search starts at each byte equal to the prefix's first letter, so it must follow the prefix
+// (1.0.0 to 1.4.0 still looked for the D of the old "DLFW1" and refused every file).
+function firmwareTag(bytes) {
+  const pre = [80, 68, 70, 87, 49, 58];   // "PDFW1:"
+  const ok = c => c >= 48 && c <= 57 || c >= 65 && c <= 90 || c >= 97 && c <= 122 || c === 95 || c === 45 || c === 46;
+  for (let i = bytes.indexOf(pre[0]); i >= 0; i = bytes.indexOf(pre[0], i + 1)) {
+    let j = 0;
+    while (j < pre.length && bytes[i + j] === pre[j]) j++;
+    if (j < pre.length) continue;
+    const f = [""];
+    for (let k = i + j; k < bytes.length && k < i + j + 60; k++) {
+      const c = bytes[k];
+      if (c === 59 && f[f.length - 1]) {
+        if (f.length === 2) return {board: f[0], version: f[1]};
+        f.push("");
+      } else if (ok(c)) f[f.length - 1] += String.fromCharCode(c);
+      else break;
+    }
+  }
+  return null;
+}
+
+// The same checks the car makes, so a wrong file is caught before a minute of sending it
+async function checkFirmware(file) {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  if (bytes[0] !== 0xE9) return "That isn't an ESP32 firmware file. Pick firmware.bin from the build download.";
+  if (bytes[0x8000] === 0xAA && bytes[0x8001] === 0x50)
+    return "That's firmware-factory.bin, for flashing over USB. Pick firmware.bin from the same download.";
+  if (ota && file.size > ota.maxBytes) return "That file is too big for this board.";
+  const tag = firmwareTag(bytes);
+  if (!tag) return "That file isn't PixelDrift firmware.";
+  if (ota && tag.board !== ota.board) return "That firmware is for a different board (" + tag.board + "). Pick the download named after " + ota.board + ".";
+  return tag;
+}
+
+$("fwFile").addEventListener("change", async e => {
+  const file = e.target.files[0];
+  e.target.value = "";
+  if (!file) return;
+  if (!ota) await loadOta();
+  const r = await checkFirmware(file);
+  if (typeof r === "string") {
+    fwFile = fwInfo = null;
+    toast(r, true);
+  } else {
+    fwFile = file;
+    fwInfo = r;
+    toast("Firmware " + r.version + " is ready to install");
+  }
+  renderFirmware();
+});
+
+function fwProgress(part, text) {
+  $("fwBar").style.width = Math.round(part * 100) + "%";
+  $("fwStage").textContent = text;
+}
+
+// Sends the file as the body of POST /api/update, with progress (fetch can't report upload progress)
+function sendFirmware(file) {
+  return new Promise((resolve, reject) => {
+    const x = new XMLHttpRequest();
+    x.open("POST", "/api/update");
+    x.setRequestHeader("Content-Type", "application/octet-stream");
+    x.timeout = 300000;
+    x.upload.onprogress = e => {
+      if (e.lengthComputable) fwProgress(e.loaded / e.total, "Sending… " + Math.floor(100 * e.loaded / e.total) + "%");
+    };
+    x.upload.onload = () => fwProgress(1, "Checking the firmware…");
+    x.onload = () => {
+      let r = {};
+      try { r = JSON.parse(x.responseText); } catch (e) { /* not JSON */ }
+      if (x.status === 200 && r.ok) resolve(r);
+      else reject(new Error(r.error || "the car replied " + x.status));
+    };
+    x.onerror = () => reject(new Error("the connection dropped"));
+    x.ontimeout = () => reject(new Error("no answer from the car"));
+    x.send(file);
+  });
+}
+
+addEventListener("beforeunload", e => { if (updating) e.preventDefault(); });
+
+$("fwInstall").addEventListener("click", async () => {
+  if (!fwFile || updating) return;
+  updating = true;
+  fwProgress(0, "Sending…");
+  renderFirmware();
+  try {
+    const r = await sendFirmware(fwFile);
+    updating = false;
+    finish("Firmware " + (r.version || fwInfo.version) + " installed. " + rebootText(), true);
+  } catch (e) {
+    updating = false;
+    toast("Not updated, the car kept its firmware: " + e.message, true);
+    renderFirmware();
+    loadOta();
+  }
+});
+
+// Two taps, like Factory reset
+$("fwBack").addEventListener("click", async () => {
+  const b = $("fwBack");
+  if (!fwBackArmed) {
+    b.textContent = "Tap again to go back";
+    fwBackArmed = setTimeout(() => { fwBackArmed = 0; renderFirmware(); }, 4000);
+    return;
+  }
+  clearTimeout(fwBackArmed);
+  fwBackArmed = 0;
+  try {
+    await post("/api/rollback");
+    finish("Going back to " + (ota && ota.previous ? "firmware " + ota.previous : "the previous firmware") + ". " + rebootText(), true);
+  } catch (e) {
+    renderFirmware();
+    toast("Couldn't go back: " + e.message, true);
+  }
+});
+
+// ---------- the banner ----------
+// The end of the car's Wi-Fi name ("-1A2B" of PixelDrift-1A2B, "-Dev1" of PixelDrift-Dev1) goes straight
+// after "Drift", in the same blue letters: Chakra Petch Bold Italic outlines at Drift's size (56) on its baseline (y 58),
+// as the brand files draw "Drift" (pixeldrift-brand/round2/gen.py). Each: [advance, outline].
+const GLYPHS = {
+  "-": [24.2, "M2.9 -17.6H22.6L21.4 -11.2H1.7Z"],
+  "0": [36.5, "M1.8 -6.9 6.4 -33.2 13.6 -39.2H30.9L36.7 -32.3L32 -5.9L25.1 0H7.6ZM22 -6.5 24.9 -9 28.6 -30.2 26.6 -32.7H16.5L13.6 -30.2L9.8 -9L11.8 -6.5Z"],
+  "1": [21.4, "M12.9 -31.1 3.6 -26.7 4.9 -33.7 15.8 -39.2H21.9L15 0H7.4Z"],
+  "2": [32.1, "M1.3 -8.6 24.7 -26.9 25.4 -30.9 23.9 -32.7H14.8L12.6 -30.9L11.9 -26.9H4.3L5.4 -33.6L12 -39.2H27.9L33.3 -32.7L31.9 -24.4L9.1 -6.9L9 -6.4H28.8L27.7 0H-0.2Z"],
+  "3": [33.8, "M0.7 -6.5 1.7 -12.2H9.3L8.6 -8.3L10.1 -6.5H20.2L22.3 -8.3L23.5 -14.7L22 -16.5H10.9L12 -23H23.1L25.3 -24.8L26.3 -30.9L24.8 -32.7H15.1L12.9 -30.9L12.3 -27H4.6L5.8 -33.6L12.4 -39.2H28.9L34.3 -32.7L32.4 -22.2L29.1 -19.4L31.4 -16.6L29.5 -5.5L23 0H6Z"],
+  "4": [32.4, "M18.3 -7.3H-0.6L0.7 -15L22.5 -39.2H31.6L27 -13.8H31.8L30.7 -7.3H25.9L24.6 0H17ZM19.8 -13.6 22.8 -30.7H22.6L8.1 -14.3L8 -13.6Z"],
+  "5": [33.9, "M1.2 -6.5 2.2 -12.4H9.9L9.1 -8.3L10.6 -6.5H20.6L22.8 -8.3L24.4 -17.2L22.8 -19H4L7.5 -39.2H35.1L33.9 -32.7H13.9L12.6 -25.5H26.9L32.3 -19L29.9 -5.5L23.5 0H6.6Z"],
+  "6": [34.8, "M1.8 -6.5 6.6 -33.6 13.1 -39.2H30L35.4 -32.7L34.5 -27.6H26.9L27.4 -30.7L25.8 -32.7H16L13.7 -30.7L12 -21.5L15.9 -24.7H27.7L33 -18.2L30.8 -5.5L24.4 0H7.1ZM21.4 -6.5 23.7 -8.5 25.1 -16.2 23.5 -18.2H15.5L10.7 -14L9.7 -8.5L11.3 -6.5Z"],
+  "7": [29.2, "M23.1 -32.2 23.2 -32.7H3.6L4.8 -39.2H32.3L31 -32L9.6 0H1.6Z"],
+  "8": [35.7, "M1.5 -6.5 3.3 -16.4 7.4 -19.9 5 -22.9 6.8 -33.6 13.4 -39.2H30.3L35.7 -32.7L33.9 -22.9L30.5 -19.9L33.4 -16.4L31.4 -5.5L25 0H6.9ZM24.4 -23.1 26.7 -25 27.7 -30.7 26.1 -32.7H16.3L14 -30.7L13 -25L14.6 -23.1ZM22 -6.5 24.4 -8.5 25.4 -14.7 23.9 -16.7H12.9L10.6 -14.7L9.5 -8.5L11.1 -6.5Z"],
+  "9": [35.1, "M2 -6.5 2.9 -11H10.5L10 -8.5L11.6 -6.5H21.1L23.5 -8.5L25 -17.5L21.3 -14.3H9.4L4 -20.8L6.3 -33.6L12.8 -39.2H30L35.3 -32.7L30.5 -5.5L24.1 0H7.3ZM22 -20.8 26.3 -24.4 27.4 -30.7 25.8 -32.7H15.7L13.4 -30.7L12 -22.7L13.6 -20.8Z"],
+  "A": [36.2, "M19 -39.2H26L33.4 0H25.7L24.1 -8.7H10.4L5.5 0H-2.2ZM23.4 -15 20.9 -29.8H20.8L13 -15Z"],
+  "B": [37.5, "M8.1 -39.2H32.2L37.2 -33.2L35.3 -22.6L32.7 -20.3L36 -16.3L34 -5.5L27.6 0H1.2ZM25.9 -22.8 28.2 -24.8 29.3 -30.9 27.7 -32.8H14.4L12.7 -22.8ZM24.3 -6.4 27.2 -8.8 28.1 -14.3 26.2 -16.7H11.6L9.8 -6.4Z"],
+  "C": [36.7, "M1.8 -6.9 6.5 -33.2 13.5 -39.2H32.6L38.2 -32.4L37.2 -26.9H29.6L30.2 -30.1L28.1 -32.7H16.9L13.5 -29.8L9.9 -9.4L12.2 -6.5H23.4L26.5 -9.1L27.1 -12.3H34.7L33.5 -5.9L26.7 0H7.6Z"],
+  "D": [38.5, "M8.1 -39.2H32.7L38.6 -32L34 -5.8L27.2 0H1.2ZM23.6 -6.5 27 -9.4 30.6 -29.8 28.3 -32.7H14.6L10 -6.5Z"],
+  "E": [33.9, "M8.1 -39.2H36.4L35.3 -32.8H14.6L12.9 -22.8H31.9L30.8 -16.5H11.8L10 -6.4H30.6L29.5 0H1.2Z"],
+  "F": [32.3, "M8.1 -39.2H35.8L34.7 -32.8H14.6L12.7 -21.9H30.1L29 -15.5H11.6L8.8 0H1.2Z"],
+  "G": [37.9, "M1.8 -6.9 6.6 -33.2 13.6 -39.2H32.9L38.6 -32.4L37.6 -26.9H30L30.5 -30.1L28.4 -32.7H16.9L13.6 -29.8L9.9 -9.4L12.2 -6.5H23.9L27.1 -9.2L28.2 -15.3H19.8L20.9 -21.8H36.7L33.9 -5.8L27 0H7.6Z"],
+  "H": [39.1, "M8.1 -39.2H15.7L12.9 -22.8H29.4L32.3 -39.2H39.9L33 0H25.4L28.2 -16.3H11.7L8.8 0H1.2Z"],
+  "I": [15.5, "M8.4 -39.2H16L9.1 0H1.5Z"],
+  "J": [32.5, "M-0.1 -7.2 1.2 -14.1H8.6L7.7 -9.4L10.1 -6.5H17.5L20.7 -9.1L26 -39.2H33.6L27.7 -6L20.7 0H5.9Z"],
+  "K": [36.5, "M8.1 -39.2H15.7L12.9 -22.8H18.3L30.6 -39.2H39.6L24.8 -19.7L33.7 0H25.6L18.1 -16.3H11.7L8.8 0H1.2Z"],
+  "L": [31.4, "M8.1 -39.2H15.7L10 -6.4H29.5L28.4 0H1.2Z"],
+  "M": [44.9, "M8.1 -39.2H14.7L22 -13.9H22.1L38.1 -39.2H45.6L38.8 0H31.4L35.6 -23.9H35.5L23.3 -5.5H18.6L12.9 -23.9H12.8L8.6 0H1.2Z"],
+  "N": [39, "M8.1 -39.2H15L27.8 -12.6H27.9L32.5 -39.2H39.9L32.9 0H26.1L13.4 -26.5H13.3L8.6 0H1.2Z"],
+  "O": [39.2, "M1.8 -6.9 6.5 -33.2 13.5 -39.2H33.7L39.4 -32.3L34.7 -5.8L27.8 0H7.6ZM24.3 -6.5 27.7 -9.4 31.3 -29.8 29 -32.7H16.9L13.6 -29.8L9.9 -9.4L12.2 -6.5Z"],
+  "P": [36.2, "M8.1 -39.2H32.2L37.5 -32.7L35.1 -18.8L28.6 -13.3H11.2L8.8 0H1.2ZM25.8 -19.7 28.1 -21.7 29.7 -30.9 28.1 -32.8H14.6L12.3 -19.7Z"],
+  "Q": [39.2, "M34.7 -5.8 30.2 -2.1 34.4 3.1 29 7.8 22.3 0H7.6L1.8 -6.9L6.5 -33.2L13.5 -39.2H33.7L39.4 -32.3ZM31.3 -29.8 29 -32.7H16.9L13.6 -29.8L9.9 -9.4L12.2 -6.5H24.3L27.7 -9.4Z"],
+  "R": [37.8, "M35.4 -20.8 31.2 -17.2 34.3 -13 32 0H24.4L26.4 -11.6L23.9 -15H11.5L8.8 0H1.2L8.1 -39.2H32.2L37.5 -32.7ZM12.6 -21.3H26L28.3 -23.2L29.7 -30.9L28.1 -32.8H14.6Z"],
+  "S": [35.7, "M1.5 -6.5 2.5 -11.6H10L9.4 -8.3L10.9 -6.5H22.4L24.6 -8.4L25.8 -14.9L24.3 -16.7H9.9L4.5 -23.2L6.3 -33.6L12.9 -39.2H30.6L36 -32.7L35.1 -27.5H27.6L28.2 -30.9L26.7 -32.7H15.6L13.4 -30.9L12.4 -25.1L13.9 -23.2H28.3L33.7 -16.7L31.6 -5.6L25.1 0H6.9Z"],
+  "T": [32.7, "M15.9 -32.8H4.2L5.3 -39.2H36.3L35.2 -32.8H23.5L17.8 0H10.1Z"],
+  "U": [39.2, "M2.5 -7.2 8.1 -39.2H15.7L10.5 -9.4L12.8 -6.5H23.7L27.1 -9.4L32.4 -39.2H40L34.2 -6.2L26.9 0H8.4Z"],
+  "V": [36.4, "M5 -39.2H12.5L17 -9.1H17.1L32.1 -39.2H40.3L19.5 0H12.1Z"],
+  "W": [49.2, "M5.9 -39.2H13.4L13.3 -11.5H13.5L26.2 -39.2H31.9L34.6 -11.5H34.8L44.5 -39.2H52.3L37.3 0H30.2L27.2 -27.6H27L14.2 0H7.1Z"],
+  "X": [36.5, "M15.1 -20.2 5.3 -39.2H13.5L20.1 -26.3L31.2 -39.2H40.1L23.6 -20L33.8 0H25.5L18.6 -13.8L6.7 0H-2.2Z"],
+  "Y": [35.5, "M14.3 -16 4.5 -39.2H12.4L18.9 -23.1H19L31.2 -39.2H40L22 -16L19.2 0H11.5Z"],
+  "Z": [33.2, "M0.6 -6 25.4 -32.7V-32.8H5.8L6.9 -39.2H35.6L34.6 -33.2L9.7 -6.5V-6.4H29.8L28.7 0H-0.5Z"],
+  "a": [32.2, "M1.1 -5.6 2.1 -11.9 7.8 -16.7H22.3L22.8 -20.2L21.4 -22H13.1L11.1 -20.2L10.8 -18.6H3.5L4.3 -22.3L10.8 -27.9H25.1L30.4 -21.4L26.7 0H20L20.7 -4L15.8 0H5.7ZM16.4 -5.7 21.1 -9.6 21.4 -11.4H10.9L9.1 -9.9L8.6 -7.1L9.7 -5.7Z"],
+  "b": [33.6, "M2.1 -6.5 8 -40H15.3L12.5 -24L17.3 -27.9H27L32.1 -21.6L29.2 -5.3L23.1 0H7.3ZM19.9 -6.3 22.5 -8.5 24.4 -19.4 22.6 -21.6H17.1L11.2 -16.6L9.8 -8.5L11.5 -6.3Z"],
+  "c": [31.2, "M1.5 -6.2 4.3 -22.6 10.5 -27.9H25.8L30.9 -21.6L30.1 -16.9H22.7L23.2 -19.7L21.6 -21.6H13.5L11.2 -19.7L9.2 -8.2L10.8 -6.3H18.9L21.2 -8.2L21.7 -11H29.1L28 -5.3L21.9 0H6.4Z"],
+  "d": [33.7, "M1.5 -6.3 4.3 -22.5 10.6 -27.9H21.7L24.8 -24.6L27.6 -40H34.9L27.9 0H20.9L21.7 -4.3L16.7 0H6.6ZM17.1 -6.3 22.5 -10.9 23.7 -18.2 20.6 -21.6H13.7L11.2 -19.4L9.2 -8.5L11 -6.3Z"],
+  "e": [32.6, "M1.5 -6.2 4.3 -22.5 10.6 -27.9H26.3L31.5 -21.6L29.7 -11.5H9.8L9.2 -7.9L10.6 -6H19.7L21.7 -7.8L22 -9.2H29.2L28.5 -5L22.6 0H6.5ZM23.2 -16.6 23.8 -19.9 22.2 -21.8H13.6L11.3 -19.9L10.7 -16.6Z"],
+  "f": [22.4, "M7.2 -21.7H2.2L3.3 -27.9H8.3L9.4 -33.9L15.5 -39.1H26.3L25.2 -33H18.1L16.2 -31.4L15.6 -27.9H24.3L23.2 -21.7H14.6L10.8 0H3.4Z"],
+  "g": [33.7, "M32.8 -27.9 26.7 6.9 20.2 12.4H4.9L0.2 6.8L0.8 3.4H8.2L8 5.1L8.8 6.2H17.4L19.7 4.3L21.2 -3.6L16.7 0H6.6L1.5 -6.3L4.3 -22.5L10.6 -27.9H21.6L25.3 -23.7L26 -27.9ZM23.7 -18.2 20.6 -21.6H13.7L11.2 -19.4L9.2 -8.5L11 -6.3H17.1L22.5 -10.9Z"],
+  "h": [33.3, "M8 -40H15.3L12.4 -23.7L17.3 -27.9H26L31.5 -21.2L27.7 0H20.3L23.8 -19.7L22.2 -21.6H17.6L11.1 -16L8.3 0H0.9Z"],
+  "i": [15.2, "M6.6 -33.7 7.2 -37.3 10.3 -39.9H14.2L16.2 -37.3L15.6 -33.6L12.7 -31.1H8.7ZM6.4 -27.9H13.8L8.9 0H1.5Z"],
+  "j": [16.1, "M7.4 -33.7 8.1 -37.3 11.1 -39.9H15L17.1 -37.3L16.5 -33.6L13.5 -31.1H9.5ZM-7.1 5.9H-0.7L1.6 4L7.2 -27.9H14.6L8.5 6.8L2.1 12.2H-8.2Z"],
+  "k": [31.8, "M8 -40H15.4L11.4 -17.6H16L24.9 -27.9H33.4L21.7 -14.4L29 0H21.4L15.6 -11.4H10.3L8.3 0H0.9Z"],
+  "l": [14.7, "M8.3 -40H15.7L8.6 0H1.2Z"],
+  "m": [48.2, "M5.8 -27.9H12.7L11.8 -23.3L17.2 -27.9H24L27.2 -24L31.6 -27.9H41.1L46.4 -21.4L42.6 0H35.2L38.7 -19.7L37.1 -21.6H32.5L29 -18.6L25.7 0H18.5L22 -19.8L20.6 -21.6H17.4L11.1 -16.2L8.3 0H0.9Z"],
+  "n": [33.2, "M5.8 -27.9H12.7L11.8 -23.2L17.3 -27.9H25.9L31.4 -21.2L27.6 0H20.2L23.7 -19.7L22.1 -21.6H17.6L11.1 -16L8.3 0H0.9Z"],
+  "o": [33.2, "M1.5 -6.3 4.3 -22.5 10.6 -27.9H26.5L31.7 -21.6L28.8 -5.3L22.7 0H6.6ZM19.7 -6.2 22 -8.1 24 -19.8 22.3 -21.7H13.6L11.3 -19.8L9.2 -8.1L10.8 -6.2Z"],
+  "p": [33.7, "M5.8 -27.9H12.7L11.9 -23.8L16.7 -27.9H27.1L32.3 -21.6L29.3 -5.3L23.2 0H12.3L8.9 -3.4L6.2 11.9H-1.2ZM20.2 -6.3 22.5 -8.2 24.5 -19.7 22.9 -21.6H16.6L11.3 -17.1L10.1 -10.2L13.8 -6.3Z"],
+  "q": [33.3, "M21.1 -4 16.5 0H6.6L1.5 -6.3L4.3 -22.5L10.6 -27.9H26.3L31.5 -21.4L25.7 11.9H18.3ZM16.5 -6.3 22.5 -11.6 23.9 -19.7 22.3 -21.6H13.5L11.3 -19.7L9.2 -8.2L10.8 -6.3Z"],
+  "r": [22.9, "M5.8 -27.9H12.7L11.8 -23.2L17.1 -27.9H25.1L24 -21.6H17.8L11 -15.8L8.3 0H0.9Z"],
+  "s": [30, "M0.6 -5.9 1.1 -8.9H8.3L8.1 -7.3L9.1 -6H18.1L19.6 -7.3L20 -9.7L19 -11.1H7.4L2.6 -16.9L3.8 -23L9.5 -27.9H24.1L28.9 -22L28.3 -19H21.1L21.3 -20.6L20.3 -21.8H12L10.6 -20.6L10.2 -18.4L11.3 -17H22.8L27.6 -11.3L26.5 -4.9L20.7 0H5.4Z"],
+  "t": [23.2, "M4.5 -6.2 7.2 -21.7H2.2L3.3 -27.9H8.5L10 -37H17.3L15.7 -27.9H24.2L23.1 -21.6H14.6L12.2 -8.1L13.8 -6.3H20.4L19.3 0H9.6Z"],
+  "u": [33.1, "M1.8 -6.3 5.5 -27.9H12.9L9.5 -8.2L11 -6.3H15.4L22 -11.9L24.8 -27.9H32.2L27.3 0H20.4L21.3 -4.8L15.6 0H6.9Z"],
+  "v": [28.6, "M2.5 -27.9H9.9L12.9 -8.5H13.2L23.1 -27.9H31L15.4 0H8.2Z"],
+  "w": [40.8, "M3.6 -27.9H10.9L11 -10.3H11.3L19.4 -27.9H26.1L27.7 -10.3H27.9L34.5 -27.9H42.2L30 0H23.1L21.3 -18.8H21.1L12.3 0H5.4Z"],
+  "x": [29.6, "M18.7 0 14.1 -8.5 6.4 0H-2.2L10.8 -14.2L3 -27.9H11.1L15.6 -19.7L22.9 -27.9H31.5L18.9 -14.1L26.8 0Z"],
+  "y": [33.2, "M32.3 -27.9 26.2 6.9 19.7 12.4H4.9L0.2 6.8L0.8 3.4H8.2L8 5.1L8.8 6.2H17L19.2 4.3L20.7 -4.1L15.8 0H6.2L1.6 -5.6L5.5 -27.9H12.9L9.5 -8.2L11 -6.3H15.9L22.1 -11.8L24.9 -27.9Z"],
+  "z": [27.9, "M-0.1 -5.7 18.3 -21.8V-21.9H3.4L4.4 -27.9H29L27.9 -22.2L9.6 -6.1V-6H25.1L24 0H-1.1Z"]
+
+};
+const DRIFT_END = 339.42;   // where "Drift" ends, so the next letter starts here
+const LOGO_X = 18;          // the logo's left edge, as its viewBox starts it
+// Draws the end of the car's PixelDrift-XXXX Wi-Fi name on the logo, and fits the logo around it. The
+// car always uses that form (1 to 4 letters or digits after the dash), so anything else draws nothing.
+function showSsid(ssid) {
+  const m = /^PixelDrift(-[A-Za-z0-9]{1,4})$/.exec(ssid || "");
+  const end = m ? m[1] : "";
+  if ($("sfx").dataset.end !== end) {
+    let x = DRIFT_END, paths = "";
+    for (const ch of end) {
+      paths += `<path transform="translate(${x.toFixed(2)} 58)" d="${GLYPHS[ch][1]}"/>`;
+      x += GLYPHS[ch][0];
+    }
+    $("sfx").innerHTML = paths;
+    $("sfx").dataset.end = end;
+    // Room for a usual "-XXXX" even before the car answers, so the logo doesn't jump
+    const w = Math.max(x, DRIFT_END + 152) + 3 - LOGO_X;
+    $("logo").setAttribute("viewBox", `${LOGO_X} 17 ${w.toFixed(1)} 42`);
+    $("carName").style.marginLeft = ((87.75 - LOGO_X) / w * 100).toFixed(2) + "%";
+  }
+  $("logo").setAttribute("aria-label", "PixelDrift" + end);
+}
+
+// The pill under "Config mode": green once the car has every change saved, orange while one is
+// on its way or waiting to be written to the car's memory
+function showSaveState() {
+  const saving = !!(sending || queued || st && st.unsaved);
+  const p = $("savePill");
+  p.hidden = finished || !st || !$("offline").hidden && !saving;
+  p.className = "pill " + (saving ? "saving" : "saved");
+  p.lastChild.textContent = saving ? "Saving…" : "Saved";
+}
+
+// ---------- live status ----------
+function updateHeader() {
+  showSsid(st.wifi && st.wifi.ssid);
+  const chip = st.wifi && st.wifi.chipSuffix;   // Setup can be drawn before the car first answers
+  if (chip && $("chipSfx")) {
+    $("chipSfx").textContent = chip;
+    $("sfxIn").placeholder = chip;
+  }
+  $("carName").textContent = cfg && cfg.profile || "No profile";
+  $("pill").className = "pill";
+  $("pill").lastChild.textContent = "Config mode";
+  showSaveState();
+  $("fromSource").hidden = !st.configFromSource;
+  $("rebootBox").hidden = !st.rebootNeeded;
+}
+
+// Setup > LED outputs: the board's own RGB LED (the SuperMini's WS2812), which can show the status LED
+function onboardLedSection() {
+  const ob = cfg.onboardLed || {status: true, order: "RGB"};
+  const set = c => { change({onboardLed: c}); renderSetup(); };
+  const driverOk = !st || !st.ledDriver || st.ledDriver.name === "PixelDrift";
+  const out = [h("h3", null, "Board's RGB LED"),
+    switchRow("Show the status LED", "On the board's own LED (GPIO" + board.onboardLedPin + "), " +
+      "as well as any status lamp on the strip", ob.status, v => set({status: v}))];
+  if (!driverOk) out.push(h("p", {class: "hint"}, "It needs the PixelDrift LED driver, which isn't running, so it stays dark."));
+  if (!ob.status) return out;
+  out.push(h("div", {class: "grid2"}, field("Colour order", select(board.orders, ob.order, null, v => set({order: v})))),
+    statusBrightness(),
+    orderTest && orderTest.id === "onboard" ? orderTestPanel()
+      : h("button", {type: "button", class: "btn small", onclick: () => startOrderTest("onboard")}, "Test the colour order"),
+    h("p", {class: "hint"}, "It shows the same colours as a status lamp (see a Status LED lamp on the Lamps screen) " +
+      "at the same brightness. It runs from the board's 3.3 V, so it stays lit with the LED power off, and " +
+      "the power limit doesn't dim it."));
+  return out;
+}
+
+let lastBoot = 0;        // the car's boot number (GET /api/status "boot"), to spot a restart
+// The LED driver line on the Setup screen, from /api/status ledDriver
+function ledDriverText() {
+  const d = st && st.ledDriver;
+  if (!d) return "";
+  let t = "In use since power-up: " + label(LED_DRIVER_LABELS, d.name) + ".";
+  if (d.frames !== undefined) {
+    t += " " + d.frames.toLocaleString() + " frames sent, " + d.cut + " cut short by a late refill (harmless), " +
+      d.stale + " glitched";
+    if (d.errors || d.resets) t += ", " + d.errors + " errors, " + d.resets + " resets";
+    t += ".";
+    if (d.slackUs !== undefined) t += " Closest refill in the last 5 s: " + d.slackUs + " \u00b5s to spare.";
+  }
+  return t;
+}
+
+function gotStatus(s) {
+  // The car restarted while this page stayed open (an update, or the phone rejoined its Wi-Fi
+  // after one): load the page again, so the page, settings and firmware details are the new ones
+  if (s.boot && lastBoot && s.boot !== lastBoot && !finished && !updating) return location.reload();
+  if (s.boot) lastBoot = s.boot;
+  st = s;
+  if ($("fw").textContent !== buildText(st)) $("fw").textContent = buildText(st);
+  if (st.board && $("hw").textContent !== st.board) $("hw").textContent = st.board;
+  $("offline").hidden = true;
+  updateHeader();
+  // A status LED's lamp card picks out what the LED is showing now
+  document.querySelectorAll("[data-status]").forEach(li => li.classList.toggle("now", li.dataset.status === st.statusLed));
+  if (cfg && board) {
+    if (tab === "status") updateStatus();
+    else if (tab === "rc") (learn || !$("calCard").hidden || !$("pwmCard").hidden ? updateRc : renderRc)();
+    else if (tab === "lamps") updateLampBulbs();
+    else if (tab === "colours") { showColourOnCar(true); showUgOnCar(true); updateUgNow(); }
+    else if (tab === "setup") {
+      if (orderTest) showOrderTest();
+      const d = $("ledDriverNow");
+      if (d && d.textContent !== ledDriverText()) d.textContent = ledDriverText();
+    }
+  }
+}
+
+// On the Status and RC screens the car streams its readings about ten times a second over one
+// connection, instead of the page asking for each one. The poll takes over if the stream stops,
+// and a stream that has gone quiet for LIVE_STALE_MS is closed and opened again: a connection
+// can die without the browser noticing (the phone slept, or the car dropped it), and then it
+// would never reconnect by itself.
+const LIVE_STALE_MS = 4000;
+let live = null, liveAt = 0, liveOpenedAt = 0;
+function syncLive() {
+  const want = !finished && !document.hidden && (tab === "status" || tab === "rc") && "EventSource" in window;
+  // Quiet for too long, or closed because the car refused it: start again (the poll covers the gap)
+  if (want && live && Date.now() - Math.max(liveAt, liveOpenedAt) > LIVE_STALE_MS) {
+    live.close();
+    live = null;
+  }
+  if (want && !live) {
+    liveOpenedAt = Date.now();
+    live = new EventSource("/api/live");
+    live.addEventListener("status", e => {
+      let s;
+      try { s = JSON.parse(e.data); } catch (err) { return; }
+      liveAt = Date.now();
+      gotStatus(s);
+    });
+  } else if (!want && live) {
+    live.close();
+    live = null;
+  }
+}
+const liveFresh = () => live && Date.now() - liveAt < 1500;
+document.addEventListener("visibilitychange", syncLive);
+
+async function poll() {
+  if (finished) return;
+  if (updating) return setTimeout(poll, 2000);   // leave the Wi-Fi to the firmware upload
+  syncLive();
+  if (!liveFresh()) {
+    try {
+      gotStatus(await api("/api/status"));
+    } catch (e) {
+      $("offline").hidden = false;
+      $("pill").className = "pill grey";
+      $("pill").lastChild.textContent = "Offline";
+      showSaveState();
+    }
+  }
+  setTimeout(poll, learn ? 200 : tab === "status" || tab === "rc" ? 500 : tab === "colours" ? (ugHueField ? 300 : 1500) : 2000);
+}
+
+async function start() {
+  try {
+    [board, cfg] = await Promise.all([api("/api/board"), api("/api/config")]);
+  } catch (e) {
+    $("offline").hidden = false;
+    setTimeout(start, 2000);
+    return;
+  }
+  render();
+  if (tab !== "setup") loadOta();   // route() loads it on Setup; elsewhere it's for the update result
+}
+
+addEventListener("hashchange", route);
+route();
+start();
+poll();
+</script>
+</body>
+</html>

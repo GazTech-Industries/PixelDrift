@@ -1,0 +1,81 @@
+Automated build scripts help keep your firmware up to date by dynamically generating build timestamps and packing user interface assets directly into C++ headers. This guide explains how these scripts work behind the scenes and how you can run them when needed.
+
+## Overview of Build Scripts
+
+Before every build, PlatformIO automatically executes two specialized Python scripts to prepare your firmware assets:
+
+1. **`build_date.py`**: Stamps the current date into a header file so your device displays the correct build version date.
+2. **`embed_ui.py`**: Compresses and converts HTML pages, icons, and web app manifests into C++ byte arrays.
+
+```flowchart TD
+    A[PlatformIO Build Triggered] --> B["Run tools/build_date.py"]
+    A --> C["Run tools/embed_ui.py"]
+    B --> D["Generate include/build_date.h"]
+    C --> E["Generate UI C++ Headers"]
+    D --> F[Compile Firmware]
+    E --> F
+```
+
+---
+
+## Managing Build Dates
+
+The `tools/build_date.py` script automatically records today's local date so your application can display the correct build version (formatted as `DD.MM.YYYY`). 
+
+To avoid unnecessary recompilations, the script only updates the header file if the date has actually changed. This means your project rebuilds at most once a day, keeping your compilation times fast.
+
+### Running Manually
+
+While PlatformIO handles this automatically, you can run the script independently from your terminal:
+
+```bash
+python tools/build_date.py
+```
+
+> [!NOTE]
+> The generated file (`include/build_date.h`) is automatically ignored by Git because it changes daily and is freshly generated on every build machine.
+
+---
+
+## Embedding UI Assets
+
+The `tools/embed_ui.py` script packs your web interface files directly into the firmware memory. This allows your device to serve a fully featured web UI without needing an external file system or SD card.
+
+### What Gets Embedded?
+
+The script processes two main categories of files from the `ui/` folder:
+
+| Source File | Destination Header | Symbol Generated | Compressed? |
+| :--- | :--- | :--- | :--- |
+| `ui/index.html` | `include/ui_index_html.h` | `UI_INDEX_HTML_GZ` | Yes (Gzip) |
+| `ui/welcome.html` | `include/ui_welcome_html.h` | `UI_WELCOME_HTML_GZ` | Yes (Gzip) |
+| `ui/manifest.webmanifest` | `include/ui_app_files.h` | `UI_MANIFEST_GZ` | Yes (Gzip) |
+| `ui/icons/*.png` | `include/ui_app_files.h` | `UI_ICON_192_PNG`, etc. | No (Already compressed) |
+| `ui/icons/favicon.ico` | `include/ui_app_files.h` | `UI_FAVICON_ICO` | No (Already compressed) |
+
+### Running the UI Embedder
+
+Just like the build date script, PlatformIO runs this automatically before compilation. If you want to test or run it manually, use:
+
+```bash
+python tools/embed_ui.py
+```
+
+> [!TIP]
+> The script uses a fixed modification time (`mtime=0`) during the Gzip compression step. This ensures that if your source HTML hasn't changed, the resulting compressed byte arrays remain completely identical, preventing unnecessary code rebuilds.
+
+---
+
+## Frequently Asked Questions
+
+<Accordion>
+<AccordionTab title="Why are the generated header files missing from Git?">
+Files in the `include/` directory like `build_date.h` and the `ui_*.h` headers are dynamically created during the build process to ensure they are always up-to-date. Because they are machine-generated, they are excluded via `.gitignore`.
+</AccordionTab>
+<AccordionTab title="Can I edit the embedded UI header files directly?">
+No. Any manual changes made to files in `include/` starting with `ui_` or `build_date` will be overwritten the next time you run a build or execute the Python scripts. Always edit the original source files in the `ui/` folder instead.
+</AccordionTab>
+<AccordionTab title="What happens if my operating system uses different line endings?">
+The scripts automatically normalize Windows (`\r\n`) and Unix (`\n`) line endings when reading UI files. This guarantees consistent byte output regardless of whether the project is built on Windows, macOS, or Linux.
+</AccordionTab>
+</Accordion>
