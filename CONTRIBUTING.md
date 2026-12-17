@@ -75,11 +75,11 @@ A release is a version tag on `main`. GitHub Actions does the rest.
 
    ```sh
    git checkout main && git pull
-   git tag v1.14.0
-   git push origin v1.14.0
+   git tag v1.20.0
+   git push origin v1.20.0
    ```
 
-   Or on GitHub: *Releases > Draft a new release > Choose a tag*, type `v1.14.0`, *Create new tag
+   Or on GitHub: *Releases > Draft a new release > Choose a tag*, type `v1.20.0`, *Create new tag
    on publish*, target `main`, then *Publish release*. The workflow adds the files (and notes, if
    the release has none).
 3. `.github/workflows/release.yml` checks the tag matches the version in `src/main.cpp` (it stops
@@ -90,10 +90,10 @@ A release is a version tag on `main`. GitHub Actions does the rest.
 4. It then starts `.github/workflows/installer-page.yml`, which puts that release on the
    [install page](https://gaztech-industries.github.io/PixelDrift/) (GitHub Pages).
 
-- **Pre-release:** a tag with a suffix, e.g. `v1.14.0-beta.1`, makes a GitHub pre-release with the
+- **Pre-release:** a tag with a suffix, e.g. `v1.20.0-beta.1`, makes a GitHub pre-release with the
   same files. The install page stays on the last full release.
-- **Wrong tag?** If the check fails, delete the tag (`git push --delete origin v1.14.0` and
-  `git tag -d v1.14.0`), fix it, and tag again. Re-running a release run replaces its files.
+- **Wrong tag?** If the check fails, delete the tag (`git push --delete origin v1.20.0` and
+  `git tag -d v1.20.0`), fix it, and tag again. Re-running a release run replaces its files.
 - **The install page** is `installer/` (`index.html`, `boards.json` for board names and
   descriptions). A change to it on `main` republishes the page with the latest full release, and
   *Actions > Install page > Run workflow* republishes it by hand (optionally with an older tag).

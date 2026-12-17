@@ -35,7 +35,8 @@
 //                        RC screens. One connection, so no new request for each reading.
 //   GET  /api/board      what the page can choose from: this board's LED pins, the names used
 //                        in config.json for each list, and the limits. "onboardLedPin" is the
-//                        board's own RGB LED's GPIO (left out if it has none)
+//                        board's own RGB LED's GPIO (left out if it has none). "ledPower" is
+//                        false on a board with no LED power switch
 //   POST /api/reboot     save (if needed) and restart
 //   POST /api/reset      factory reset: rebuild config.json from main.cpp's defaults, restart.
 //                        Saved profiles are kept.

@@ -36,12 +36,19 @@ constexpr uint8_t  WIFI_SSID_LEN   = 33;
 constexpr uint8_t  WIFI_SUFFIX_CHARS = 4;
 constexpr uint8_t  WIFI_SUFFIX_LEN   = WIFI_SUFFIX_CHARS + 1;   // including the terminating 0
 constexpr uint8_t  WIFI_PASS_LEN   = 65;
-constexpr uint8_t  PIN_NONE        = 0xFF;   // an LED output (or the power switch) with no usable pin
+constexpr uint8_t  PIN_NONE        = 0xFF;   // no pin: an Unassigned LED output (off), or no power switch
 constexpr uint8_t  PROFILE_NAME_LEN = 25;    // including the terminating 0
 constexpr uint8_t  MAX_PROFILES     = 8;
 
 constexpr uint16_t POWER_LIMIT_MAX_MA = 20000;   // highest power.limitMa (0 = no limit)
 constexpr uint16_t POWER_BOARD_MAX_MA = 1000;    // highest power.boardMa
+constexpr uint8_t  BATTERY_CELLS_MIN  = 2;       // battery.cells: 0 = worked out from the voltage, else 2..4
+constexpr uint8_t  BATTERY_CELLS_MAX  = 4;
+constexpr uint16_t BATTERY_CUTOFF_MIN_MV = 3000; // battery.cellCutoffMv range (a LiPo cell)
+constexpr uint16_t BATTERY_CUTOFF_MAX_MV = 3800;
+constexpr uint16_t BATTERY_CAL_ONE    = 10000;   // battery.cal for no correction (parts per 10000)
+constexpr uint16_t BATTERY_CAL_MIN    = 9000;    // so the correction stays within +/-10%
+constexpr uint16_t BATTERY_CAL_MAX    = 11000;
 constexpr uint8_t  UG_SWITCH_POSITIONS = 9;   // the most positions an underglow switch can have
 constexpr uint8_t  UG_SPEED_MIN     = 1;     // underglow effect speed, slowest
 constexpr uint8_t  UG_SPEED_MAX     = 10;    // fastest (5 is the speed the effects had before 1.6.0)
@@ -70,6 +77,14 @@ constexpr uint16_t RC_PWM_CAL_MAX      = 2200;
 constexpr uint16_t RC_PWM_CAL_MIN_SPAN = 100;
 constexpr uint16_t RC_PWM_DEFAULT_LOW  = 1000;
 constexpr uint16_t RC_PWM_DEFAULT_HIGH = 2000;
+
+// Boards with only two PWM wires (the PixelDrift carrier PCB): throttle is always the first wire, and
+// config.json's rc.pwmWire2 says what the second carries. Other boards have all four inputs and ignore it.
+enum PwmWire2 : uint8_t {
+    PWM_WIRE2_STEERING,   // CH1 steering (the factory default)
+    PWM_WIRE2_AUX1,       // Aux 1: a switch or knob, set under Switches and knobs like CH3 on a 4-wire board
+    NUM_PWM_WIRE2
+};
 
 struct Hsv {
     uint8_t h;
@@ -245,9 +260,13 @@ struct LedOutput {
 // The pins this board can use for LED outputs and the LED power switch. main.cpp fills this
 // in from its board pin list and passes it to configSetBoardPins() before configBegin().
 // configValidate() then makes sure the power switch, and every output that has LEDs, is on
-// its own usable pin. A pin that isn't usable or is already taken goes back to its build
-// default, or to PIN_NONE if that is taken too. Earlier ones win, in this order: the power
-// switch, then the outputs in LedOutputId order.
+// its own usable pin. An output whose pin is PIN_NONE ("Unassigned" on the Setup page) is left
+// alone: it stays off and frees its pin for another output (e.g. to swap two outputs' pins on a
+// board with only as many pins as outputs). A pin that isn't usable or is already taken goes back
+// to its build default, or to PIN_NONE (unassigned) if that is taken too. Earlier ones win, in this order: the power
+// switch, then the outputs in LedOutputId order. A board with no LED power switch (hasLedPower
+// false) always has ledPowerPin PIN_NONE, so a profile or import from another board can't put
+// one on an LED pin.
 struct BoardPins {
     const uint8_t*     usable = nullptr;      // GPIOs that can drive LEDs or the power switch
     const char* const* labels = nullptr;      // name on the board for each, "" if it's just the GPIO number
@@ -255,9 +274,12 @@ struct BoardPins {
     const uint8_t*     pwmInputs = nullptr;   // GPIOs a PWM receiver uses (throttle, steering, aux 1, aux 2):
     const char* const* pwmLabels = nullptr;   // the name of each on the board, for the page
     uint8_t            pwmInputCount = 0;     // taken from the LEDs only while rc.protocol is PWM
+    bool               pwmWire2Choice = false;   // two wires only: pwmInputs is throttle, then the wire rc.pwmWire2 assigns
     uint8_t            defaultPowerPin = PIN_NONE;
+    bool               hasLedPower = true;    // false: the board has no LED power switch
     uint8_t            defaultOutputPin[NUM_LED_OUTPUTS] = { PIN_NONE, PIN_NONE, PIN_NONE, PIN_NONE };
     uint8_t            onboardLedPin = PIN_NONE;   // the board's own RGB LED (WS2812), if it has one
+    uint8_t            batterySensePin = PIN_NONE; // battery voltage divider (BATT_VOLTAGE_LVC builds), if it has one
 };
 
 // aux[0] is AUX1 (CH4) ... aux[4] is AUX5 (CH8). If two channels have the same function,
@@ -305,6 +327,7 @@ struct RcConfig {
     uint16_t   high[MAX_RC_CHANNELS];
     uint16_t   pwmLow[RC_PWM_INPUTS];  // PWM receiver calibration (us): throttle, steering, aux 1, aux 2
     uint16_t   pwmHigh[RC_PWM_INPUTS];
+    uint8_t    pwmWire2;        // PwmWire2: what a 2-wire board's second PWM wire is (steering or Aux 1). Live.
     uint8_t    throttleDeadband;   // % of travel either side of neutral that reads as 0 (0..RC_DEADBAND_MAX)
     uint8_t    steeringDeadband;
     // Reverse a channel's direction, applied after calibration so everything that reads it (steering,
@@ -380,6 +403,16 @@ struct OnboardLedConfig {
     uint8_t order;    // ColourOrder the LED takes its bytes in (the SuperMini's is GRB)
 };
 
+// The battery monitor and low-voltage cutoff ("battery" in config.json), on boards that measure the
+// battery (BoardPins.batterySensePin; see battery.h). Kept with the board, like the power limit:
+// loading a profile doesn't change it. Live: no reboot needed.
+struct BatteryConfig {
+    bool     cutoff;        // below cellCutoffMv a cell: lights off, then deep sleep until power-cycled
+    uint8_t  cells;         // 0 = worked out from the voltage when the battery is connected, else 2..4
+    uint16_t cellCutoffMv;  // per cell, BATTERY_CUTOFF_MIN_MV..BATTERY_CUTOFF_MAX_MV
+    uint16_t cal;           // reading correction in parts per 10000 (BATTERY_CAL_ONE = none), from a meter
+};
+
 struct Config {
     uint16_t   schema;
     uint8_t    ledPowerPin;
@@ -396,6 +429,7 @@ struct Config {
     WifiConfig wifi;
     PageConfig page;
     PowerConfig power;
+    BatteryConfig battery;
     StatusLedConfig statusLed;
     OnboardLedConfig onboardLed;
     uint8_t    ledDriver;              // LedDriver
@@ -456,7 +490,7 @@ void configDescribe(JsonObject out);
 
 // Profiles: named copies of the settings, so one board can be set up for several cars or bodies.
 // Each is a file (/profile1.json .. /profile8.json) holding everything except the Wi-Fi, page,
-// power limit and LED driver settings, which stay with the board. A factory reset keeps them. Names are matched ignoring case.
+// power limit, battery and LED driver settings, which stay with the board. A factory reset keeps them. Names are matched ignoring case.
 // Each call returns nullptr if it worked, or why it didn't, in words for the page.
 struct ProfileList {
     uint8_t count = 0;
