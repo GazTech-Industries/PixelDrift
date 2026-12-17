@@ -61,3 +61,43 @@ Markdown files), and by hand from the Actions tab. A PR shows one check per boar
   wrong, delete it under Actions > Caches, or bump `FRAMEWORK_CACHE_SALT` in the workflow.
 - **Agents:** check a branch's build with the PR's checks, or with the Actions API
   (list the workflow runs for the branch, then read the failed job's log).
+- **Release dry run:** on a PR, the *Release and install page (dry run)* job runs the release and
+  install-page scripts on the PR's builds and uploads the result as `install-page-preview` (nothing
+  is published). To try the page, unzip it, run `python -m http.server` in its `site/` folder and
+  open http://localhost:8000 in Chrome or Edge.
+
+## Making a release
+
+A release is a version tag on `main`. GitHub Actions does the rest.
+
+1. Merge the release's PRs into `main`. The version in `src/main.cpp` is the release's version.
+2. Tag that commit `v` + the version and push the tag:
+
+   ```sh
+   git checkout main && git pull
+   git tag v1.20.0
+   git push origin v1.20.0
+   ```
+
+   Or on GitHub: *Releases > Draft a new release > Choose a tag*, type `v1.20.0`, *Create new tag
+   on publish*, target `main`, then *Publish release*. The workflow adds the files (and notes, if
+   the release has none).
+3. `.github/workflows/release.yml` checks the tag matches the version in `src/main.cpp` (it stops
+   if not), builds every board from the tagged commit, and creates the GitHub Release with, per
+   board, `pixeldrift-<board>-v<version>-factory.bin` (USB, 0x0) and
+   `pixeldrift-<board>-v<version>.bin` (Wi-Fi update), plus `release.json` and `SHA256SUMS.txt`.
+   The notes list the files and the PRs merged since the last release.
+4. It then starts `.github/workflows/installer-page.yml`, which puts that release on the
+   [install page](https://gaztech-industries.github.io/PixelDrift/) (GitHub Pages).
+
+- **Pre-release:** a tag with a suffix, e.g. `v1.20.0-beta.1`, makes a GitHub pre-release with the
+  same files. The install page stays on the last full release.
+- **Wrong tag?** If the check fails, delete the tag (`git push --delete origin v1.20.0` and
+  `git tag -d v1.20.0`), fix it, and tag again. Re-running a release run replaces its files.
+- **The install page** is `installer/` (`index.html`, `boards.json` for board names and
+  descriptions). A change to it on `main` republishes the page with the latest full release, and
+  *Actions > Install page > Run workflow* republishes it by hand (optionally with an older tag).
+  A new board env gets a card automatically; add it to `installer/boards.json` to give it a proper
+  name and description.
+- **One-time setup** (repo admin): *Settings > Pages > Build and deployment > Source: GitHub
+  Actions*. The repo has to be public for GitHub Pages on a free plan.

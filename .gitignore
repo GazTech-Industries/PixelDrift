@@ -16,3 +16,5 @@ include/ui_index_html.h
 include/ui_welcome_html.h
 sdkconfig.defaults
 sdkconfig.esp32s3_supermini
+# Python bytecode (e.g. from .github/workflows scripts run locally)
+__pycache__/

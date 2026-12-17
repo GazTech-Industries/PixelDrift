@@ -1,0 +1,130 @@
+# Makes a GitHub Release when a version tag is pushed, and puts it on the install page.
+#
+# How to release (see CONTRIBUTING.md, "Making a release"):
+#   1. Merge the PRs for the release into main. src/main.cpp's VERSION_MAJOR/MINOR/FIX is the version.
+#   2. Tag that commit with the same version and push the tag:
+#        git tag v1.20.0 && git push origin v1.20.0
+#      (or on GitHub: Releases > Draft a new release > Choose a tag > type v1.20.0 > Create new tag,
+#      then *Publish*; this workflow fills in the files and notes of that release).
+#      A tag with a suffix, e.g. v1.20.0-beta.1, makes a pre-release: same files, but the install
+#      page stays on the last full release.
+#   3. This workflow builds every board from the tagged commit (build-firmware.yml), checks the tag
+#      matches the version every board was built with, and attaches to the release, per board:
+#        pixeldrift-<board>-v<version>-factory.bin   first install over USB (0x0), what the page uses
+#        pixeldrift-<board>-v<version>.bin           Wi-Fi update on the car's Setup page
+#      plus release.json (boards and files, for the install page) and SHA256SUMS.txt.
+#   4. For a full release it then starts installer-page.yml, which puts the release on the GitHub
+#      Pages install page. (That runs on main, because GitHub Pages only deploys from the default
+#      branch unless its environment is told otherwise.)
+#
+# Re-running a release (Actions > this run > Re-run all jobs) replaces its files; the notes are kept.
+
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+# one release run per tag at a time; a second push of the same tag waits for the first
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Check the tag
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - id: v
+        name: Tag matches src/main.cpp
+        run: |
+          tag="${GITHUB_REF_NAME}"
+          ver=$(awk '/#define VERSION_MAJOR/{a=$3} /#define VERSION_MINOR/{b=$3} /#define VERSION_FIX/{c=$3} END{print a"."b"."c}' src/main.cpp)
+          echo "Tag $tag, src/main.cpp says $ver"
+          if ! [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error title=Not a version tag::$tag isn't vMAJOR.MINOR.FIX (e.g. v$ver, or v$ver-beta.1). Delete the tag and push one in that form."
+            exit 1
+          fi
+          base="${tag#v}"; base="${base%%-*}"
+          if [ "$base" != "$ver" ]; then
+            echo "::error title=Tag and firmware version differ::The tag says $base but src/main.cpp at this commit says $ver. Tag the commit that has the version you mean (or bump the version, merge, and tag again)."
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::warning title=Tag isn't on main::$tag points at a commit that isn't in main's history. The release is made anyway."
+          fi
+          echo "version=$ver" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Build
+    needs: check
+    uses: ./.github/workflows/build-firmware.yml
+    # the called workflow's publish job asks for contents: write (it never runs for a tag, but the
+    # permission still has to be on offer)
+    permissions:
+      contents: write
+
+  release:
+    name: Publish the release
+    needs: [check, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write   # create the release and upload its files
+      actions: write    # start installer-page.yml
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/download-artifact@v5
+        with:
+          pattern: firmware-*
+          path: ${{ runner.temp }}/artifacts
+
+      - id: files
+        name: Name the files and write the notes
+        run: python3 .github/workflows/make_release.py "$RUNNER_TEMP/artifacts" "$RUNNER_TEMP/release" "$GITHUB_REF_NAME" "$GITHUB_SHA" installer/boards.json "$GITHUB_REPOSITORY"
+
+      - name: Create the release (or update its files)
+        run: |
+          set -e
+          cd "$RUNNER_TEMP/release"
+          files=(*.bin release.json SHA256SUMS.txt)
+          ls -l "${files[@]}"
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            echo "Release $GITHUB_REF_NAME exists (made on GitHub, or a re-run): replacing its files"
+            gh release upload "$GITHUB_REF_NAME" "${files[@]}" --clobber
+            # a release drafted on GitHub without notes gets ours
+            if [ -z "$(gh release view "$GITHUB_REF_NAME" --json body -q .body)" ]; then
+              gh release edit "$GITHUB_REF_NAME" --notes-file notes.md
+            fi
+          else
+            pre=()
+            [ "${{ steps.files.outputs.prerelease }}" = "true" ] && pre=(--prerelease)
+            gh release create "$GITHUB_REF_NAME" "${files[@]}" --verify-tag \
+              --title "PixelDrift ${{ needs.check.outputs.version }}" \
+              --notes-file notes.md --generate-notes "${pre[@]}"
+          fi
+          {
+            echo "## PixelDrift ${{ needs.check.outputs.version }}"
+            echo
+            cat notes.md
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Update the install page
+        if: steps.files.outputs.prerelease != 'true'
+        run: |
+          gh workflow run installer-page.yml --ref main -f tag="$GITHUB_REF_NAME" \
+            && echo "Started installer-page.yml for $GITHUB_REF_NAME (Actions > Install page)" \
+            || echo "::warning title=Install page not updated::Couldn't start installer-page.yml. Run it by hand: Actions > Install page > Run workflow."
