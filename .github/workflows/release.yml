@@ -29,6 +29,11 @@ on:
     tags:
       - "v*"
       - "V*"
+  # a release published on GitHub: its tag doesn't always arrive as a push (a tag renamed on the
+  # release page didn't), so the release itself starts a run too. When both arrive, the second run
+  # waits for the first and uploads the same files again.
+  release:
+    types: [published]
   workflow_dispatch:
     inputs:
       tag:
@@ -37,12 +42,12 @@ on:
 
 # one release run per tag at a time; a second push of the same tag waits for the first
 concurrency:
-  group: release-${{ inputs.tag || github.ref_name }}
+  group: release-${{ inputs.tag || github.event.release.tag_name || github.ref_name }}
   cancel-in-progress: false
 
 env:
   # the tag being released: pushed, or typed in "Run workflow"
-  TAG: ${{ inputs.tag || github.ref_name }}
+  TAG: ${{ inputs.tag || github.event.release.tag_name || github.ref_name }}
 
 permissions:
   contents: read

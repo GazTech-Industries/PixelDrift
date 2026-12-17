@@ -94,6 +94,8 @@ A release is a version tag on `main`. GitHub Actions does the rest.
   same files. The install page stays on the last full release.
 - **Tag spelling:** `v1.20.0` or `V1.20.0`. Before v1.20.1 only a lower-case `v` started the
   workflow, so the `V1.20.0` release got no files at first.
+- **Publishing a release on GitHub** starts the workflow too (the *release published* event),
+  as does pushing the tag. Renaming a release's tag on GitHub starts nothing.
 - **A release with no files** (its tag didn't start the workflow): *Actions > Release > Run
   workflow*, type the tag (e.g. `V1.20.0`). It builds the tagged commit and adds the files to that
   release, then updates the install page.
