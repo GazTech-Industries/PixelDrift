@@ -1,2 +1,881 @@
+<p align="center">
+  <img src="docs/images/pixeldrift-logo.svg" alt="PixelDrift" width="480">
+</p>
+
 # PixelDrift
-Addressable LED lighting controller for RC drift cars
+
+Lighting controller for RC drift cars. An ESP32-S3 reads the car's receiver (SBUS, Sanwa SSL or
+PWM) and drives addressable LEDs for the headlights, sidelights, brake, reverse and turn lights,
+the exhaust flame, underglow and a spectator light bar. Everything is set up from a phone: the car
+opens its own Wi-Fi network at power-up and serves a settings page at **http://192.168.4.1**, in
+the spirit of WLED, but built into this firmware.
+
+The [history](#history) section says where the code came from.
+
+- [Features](#features)
+- [Getting started](#getting-started)
+- [The web page](#the-web-page)
+- [Receivers](#receivers)
+- [Hardware and wiring](#hardware-and-wiring)
+- [Building the firmware](#building-the-firmware)
+- [Installing and updating firmware](#installing-and-updating-firmware)
+- [Version numbers](#version-numbers)
+- [Settings file and API](#settings-file-and-api)
+- [Developer switches in main.cpp](#developer-switches-in-maincpp)
+- [Troubleshooting](#troubleshooting)
+- [Project layout](#project-layout)
+- [History](#history)
+- [Licence](#licence)
+
+---
+[Full documenation](https://pixeldrift-docs-56399819-docs.gitdoc.ai/documentation)
+---
+
+
+## Features
+
+### Lights
+
+The car's lamps are one list, in the order they are wired along the strip. Each lamp has a name, a
+**type** and three colours: **Running** (lights on), **Function** (the lamp is doing its job) and
+**Dark** (lights off). The code works on types, never names, so a car can have as many lamps of
+each type as it likes (up to 64 lamps).
+
+| Type | Function colour shows when |
+|---|---|
+| Headlight | High beams (an aux switch). Fades in when the lights come on |
+| Sidelight | Not used while driving; can flash with the hazards |
+| Brake light | Braking |
+| Reverse light | Reversing; can flash with the hazards |
+| Turn left / Turn right | Steering past 30° that way (with Turn signals on); can flash with the hazards |
+| Exhaust | Turbo: a random flame flicker around the Exhaust colour |
+| Fog light | Not used yet |
+| Other | Running and Dark colours only (side markers, spare LEDs) |
+| Status LED | Shows how the controller is doing instead of its colours (see *Status LED* below) |
+
+Colours are **named colour slots** (headlight, high beam, sidelight, DRL, reverse, turn, fog,
+hazard front, hazard rear, brake, brake dim, exhaust, underglow 1, underglow 2, knob colour,
+spectator idle / throttle / brake). Lamps refer to a slot, so changing "brake" changes every brake
+lamp at once.
+
+### Driving states
+
+The throttle channel gives the car's state:
+
+- **Driving**: throttle above 5 % (drops back under 3 %, so it can't flicker at the edge).
+- **Turbo**: throttle above the turbo trigger (50 % by default). The exhaust lamps flicker like a
+  flame, with the odd blue flash.
+- **Braking**: the first push back from driving. Brake lamps show their Function colour.
+- **Reversing**: back to neutral, then back again (like most ESCs). Reverse lamps light.
+- **Idle**: no throttle.
+
+Throttle and steering have a **deadband** around neutral (6 % and 4 % by default, set on the RC
+page), so a stick resting slightly off centre doesn't brake, drive or steer.
+
+If steering, throttle or a switch works the wrong way round (the turn signals flash on the wrong
+side, say), reverse that channel on the RC page. It applies to every receiver type, after the
+channel ranges, so everything that reads the channel follows it.
+
+### Lights on and off
+
+- With an aux channel set to **Lights on / off**, the switch turns the lights on and off.
+- Without one (3-channel setups, or a PWM receiver with nothing on Aux 1), the lights come on at power-up and with any
+  throttle, and go off after the throttle has been idle for **Lights off when idle** (60 s by
+  default).
+- **HID-style headlights**: when the lights come on, headlights fade up past full brightness and
+  then settle to their Running colour. Without it they fade up to their own brightness. They fade
+  out when the lights go off.
+- **High beam flash** on an aux switch shows the headlights' Function colour.
+- The **LED power switch** pin goes high while the lights are on (or while the page is lighting
+  LEDs), for a MOSFET or switch on the LED supply. The PixelDrift PCB has no LED power switch, so
+  its build has none and the page doesn't show one.
+
+### Hazards
+
+With **Hazards when idle** on and the lights on, the hazards start after the throttle has been
+idle for 30 s (adjustable), flashing every 500 ms. Any throttle stops them.
+
+**Flash with the hazards** (under the switch) picks which lamp types flash: **Sidelights**,
+**Turn signals** and **Reverse lights**, any one, two or all three (sidelights and reverse lights
+by default). Lamps at the front flash the *hazard front* colour and lamps at the back the
+*hazard rear* colour. Front or back comes from the lamp's place on the car view if it has one,
+else its name (`LF_` / `RF_` / `LR_` / `RR_` at the start, or *front*, *rear* or *back* in it),
+else its type (brake and reverse lights at the back, the rest at the front). Each lamp's Lamps
+screen says which colour it flashes. With turn signals picked, both sides flash together and the
+hazards win over the steering. This works whether or not the Turn signals feature is on.
+In `config.json`: `"features": {"hazardLamps": {"sidelights": true, "turnSignals": false, "reverse": true}}`.
+
+### Turn signals
+
+With **Turn signals** on, Turn left / Turn right lamps flash while the wheels are turned past 30°
+(they stop back under 25°). The flash always starts on.
+
+### Underglow
+
+An underglow strip on its own output (up to 60 LEDs, an even number: it is mirrored as two
+sides, each starting at the front). With the **Underglow** feature on it lights with the main lights.
+An aux channel set to **Underglow mode** runs an effect for each switch position, picked on the RC
+screen (from v1.6.0; before that the list below was fixed). The defaults:
+
+| Position | Effect |
+|---|---|
+| 1 | Off |
+| 2 | Solid, Underglow 1 |
+| 3 | Knob colour (its hue set by an aux knob mapped to **Underglow knob**) |
+| 4 | Comet: comets running along both sides |
+| 5 | Rainbow march |
+| 6 | Rainbow wave |
+| 7 | Knob colour |
+| 8 | Steering dimmer: steer right / left to brighten / dim; it flashes at the limit |
+| 9 | Off |
+
+The effects to pick from: Off, Solid Underglow 1, Solid Underglow 2, Knob colour, Steering dimmer, Comet, Rainbow
+march, Rainbow wave, Two-colour fade (Underglow 1 at the front blending into Underglow 2 at the
+back) and Colour cycle (the whole underglow slowly cycling through every colour).
+
+Without an underglow switch it shows the **Without an underglow switch**
+effect (default Solid, Underglow 1) whenever the lights are on. Its three colours, one brightness
+for every effect, the brightness limit and the effect speed are on the Colours screen's
+**Underglow** card. While a knob turns the Knob colour's hue, the card's Hue slider is greyed out and
+follows the knob; its saturation still comes from the card. An aux channel mapped to **Underglow knob** turns either the Knob colour's hue
+or the brightness of every effect (from off to the limit), picked on the RC screen. The colours' hue and saturation are used; the brightness is the card's. The
+Steering dimmer moves the same brightness, and it is saved in `config.json` when the steering is let
+go (before v1.6.0 it was kept in NVS; the first boot on 1.6.0 moves it across).
+
+### Spectator lights
+
+A short bar of LEDs on its own output (1 to 20 LEDs, 5 by default) that shows the crowd what the
+throttle is doing:
+
+- **Idle**: the whole bar in the *spectator idle* colour (blue).
+- **Throttle**: fills in the *throttle* colour (green) as the throttle opens. From **Spectator bar
+  full at** (80 %) every LED is lit and the last one flashes.
+- **Brake**: fills in the *brake* colour (red). At full brake every other LED (1st, 3rd, 5th...)
+  flashes while the others stay lit.
+- **Turbo**: above **Spectator turbo flash** (95 %) the whole bar flashes. 101 % turns this off.
+- **Off**: the bar goes dark with the main lights, or with an aux switch set to **Spectator lights
+  on / off**.
+
+### Receiver lost
+
+If no good frame arrives for 500 ms, and from power-up until the first frame, the receiver counts
+as lost. For SBUS a frame isn't good while the receiver sets its failsafe flag or its "lost frame"
+flag (a receiver that has lost the transmitter keeps sending frames, with the last or failsafe stick
+positions). A receiver that sets "lost frame" on frames whose sticks are moving is misusing the flag,
+so from then on only its failsafe flag counts. A PWM receiver counts as lost when it stops sending
+throttle pulses (CH2): steering and the aux wires don't count.
+The car is treated as **stopped and straight**, and the aux switches keep their last positions, so
+the lights stay as they were and the normal idle behaviour (including idle hazards) carries on.
+There are deliberately no special "signal lost" hazards. The RC page shows *No receiver signal* with
+the reason, and under it a line on the serial link: frames per second, lost frames, the failsafe
+flag, broken frames skipped and serial errors on the RX pin.
+
+### LED power limit
+
+One 5 V supply (the BEC) feeds the LEDs and the board, so if the LEDs ask for more current than it
+can give, the 5 V sags and the board resets. Before every frame is sent the firmware works out the
+current it would draw from the colours (WLED-style, but counting the white channel of RGBW LEDs):
+each output's **mA per LED** (one LED with every channel at full) scaled by its colour values and
+the brightness cap, plus about 1 mA per dark LED and the board's own current. If that's over the
+**limit** (2000 mA by default), the frame is dimmed just enough to fit. With **Keep the car lamps
+bright** (on by default) the underglow and spectator bar dim first and the car lamps only dim once
+those are dark; without it everything dims together. The Status screen shows the estimate and how
+far the LEDs are dimmed. Set on *Setup > Power limit* (from v1.7.0); 0 turns it off. It's an
+estimate from typical figures, not a measurement, so leave some margin under what the supply can
+give all the time.
+
+### Low-battery cutoff (PixelDrift carrier board)
+
+Builds with `BATT_VOLTAGE_LVC` (on by default for `pixeldrift_rev-1_0`, from v1.16.0) measure the battery on
+GPIO9 through the board's 100k / 15k divider. The cells (2S to 4S) are worked out 2 s after the battery is
+connected, or set on *Setup > Battery*. Once the pack has stayed under the **cut-off** (3.40 V a cell by default)
+for 10 s, the lights go off, the board's RGB LED flashes red three times, the LED data lines are held low and
+the ESP32 goes into deep sleep. Only switching off and on again (or the reset button) wakes it.
+
+The ESP32-S3's ADC is noisy and a few percent out, so the firmware averages 6 of every 8 readings each 20 ms
+using the chip's factory calibration, and the cut-off goes by a reading that falls slowly (8 s) and recovers
+quickly (1 s): the pack dipping while the motor or the LEDs pull hard doesn't count, a pack that stays low does.
+The 10 s wait only starts again once the reading is 50 mV a cell back over the line. *Setup > Battery* can
+correct the reading against a meter (up to ±10%). Under about 4.5 V there's no battery (the board is on USB
+power) and nothing is cut off. The board has no LED power switch, so the strips' idle current (about 1 mA an
+LED) and the BEC still draw from the battery while it sleeps: unplug the battery soon after a cut-off.
+
+### Status LED
+
+Set any lamp's type to **Status LED** (usually a spare LED at the end of a strip, from v1.8.0) and it
+shows how the controller is doing. If more than one applies it shows the first in this list:
+
+| LED | Meaning |
+|---|---|
+| Purple, fast flash | A firmware update is arriving over Wi-Fi |
+| Red | The power limit is dimming the LEDs (held for 2 s after it stops) |
+| Orange | No receiver signal: nothing arriving (wiring, power, binding) |
+| Orange, flashing | The receiver is sending, but says it has lost the transmitter (SBUS failsafe or lost frames) |
+| Blue | Wi-Fi on, a phone (or laptop) is joined |
+| Blue, breathing | Wi-Fi on, waiting for a phone |
+| Green | Driving: Wi-Fi off and the receiver signal good |
+
+It has its own **brightness** (50 of 255 by default, set on the lamp's card), which the brightness
+limits don't dim, and it stays lit with the lights off (the LED power switch stays on while there's
+a status LED on the strip). The Status screen shows what it's showing.
+
+**On the board's own RGB LED** (ESP32-S3 SuperMini, from v1.13.0): the SuperMini's built-in WS2812
+(GPIO48) shows the same colours, at the same brightness, with or without a status lamp on the strip.
+It's on by default; switch it off or change its colour order under *Setup > LED outputs > Board's
+RGB LED*, which also has the brightness slider and a colour-order test. It runs from the board's
+3.3 V, so it shows with the LED power switch off, and the power limit doesn't dim it (its few mA
+are part of the board's current). It needs the PixelDrift LED driver (the S3's only driver since
+v1.12.0); if that driver can't start, it stays dark. The setting stays with the board, not in profiles.
+
+### Profiles
+
+A profile is a named copy of every setting except Wi-Fi, the page layout, the power limit, the battery settings, the LED driver and the board's RGB LED, so one board can be
+moved between cars or bodies. Up to 8 profiles; they survive a factory reset. Save, load and
+delete them on the Setup screen. The welcome page has one-tap buttons for the two used last.
+
+### Body-kit presets
+
+The Lamps screen can replace the lamp list with a starting layout: **JDM drift** (indicators,
+sidelights, headlights, brake, reverse, exhaust), **US with side markers** (the same plus amber /
+red corner markers) or **Simple** (headlights and brake lights only). Colours, pins and the
+receiver are left alone. Save a profile first if you want to keep the old layout.
+
+### Home-screen app
+
+The pages carry a web app manifest and icons, so **Add to Home Screen** gives a PixelDrift icon.
+
+- **iPhone / iPad (Safari)**: opens full screen like an app.
+- **Android (Chrome / Samsung Internet)**: the car is plain `http`, so Android adds a shortcut that
+  opens in a normal browser tab rather than installing an app. This can't be fixed in firmware. A
+  workaround to try: open `chrome://flags/#unsafely-treat-insecure-origin-as-secure`, add
+  `http://192.168.4.1`, relaunch Chrome, then use *Install app* (untested; Chrome may need mobile
+  data on to finish installing). A web-app wrapper such as Native Alpha (F-Droid) is another option.
+
+---
+
+## Getting started
+
+1. Flash the firmware (see [Installing and updating firmware](#installing-and-updating-firmware)).
+2. Power the car. Within **2 minutes**, join its Wi-Fi from a phone: **PixelDrift-XXXX** (the
+   last four characters come from the board's MAC address until you set your own on the Setup
+   screen), open network by default.
+3. Open **http://192.168.4.1**. If the phone asks whether to stay connected to a network with no
+   internet, say yes. If the page doesn't load, turn mobile data off for a moment.
+4. The **welcome page** shows the board's build version, quick buttons for the two most recent
+   profiles (*Load and drive*), and **Settings**.
+5. In Settings, set up the LED outputs, lamps, receiver and colours (see below). Changes show on
+   the car straight away and are saved about a second later.
+6. Press **Done, back to driving** (top of the Status screen). Wi-Fi turns off and the lights
+   carry on. Power-cycle the car to get back in.
+
+**How Wi-Fi behaves**: the access point is on for *Seconds to join after power-up* (120 s by
+default, 10 to 600). If nobody joins, Wi-Fi turns off for the rest of the run. Once a phone joins,
+the car is in config mode: the lights keep running from the receiver, and Wi-Fi stays on until
+Done, a welcome-page profile button, or a power cycle. There is no idle timeout.
+
+---
+
+## The web page
+
+The settings page (`/settings`) has five screens, chosen from the menu bar (bottom of the screen by
+default, or the top: *Setup > This page*).
+
+Every screen has the PixelDrift banner at the top: the logo with the end of the car's Wi-Fi name
+after "Drift" in the same blue letters (`PixelDrift-1A2B`, `PixelDrift-Dev1`), the loaded profile's
+name under it, and on the right a **Config mode** pill with a **Saved** (green) or **Saving…**
+(orange) pill underneath. (From v1.4.0; any 4-character end from v1.5.0.)
+
+### Status
+
+- **Done, back to driving** button.
+- **Car view**: the car from above with every lamp, the underglow and the spectator bar in their
+  colours right now. Lamps are placed by their type and name, or where you put them on the Lamps
+  screen; any that can't be placed sit in a tray below. Tap a lamp to flash it on the car.
+- State chips in fixed places, so nothing moves as the car changes state: lights, throttle (idle,
+  driving, braking...) and steering on one row, and a line under them for anything else (no receiver
+  signal, hazards countdown or flashing, the lamp being flashed).
+- **Power**: the estimated current against the limit as a bar, with a line saying whether the power
+  limit is dimming the LEDs and by how much. Tap it for **Details**: the board's current and each LED
+  output's (as sent, dark LEDs included), so a meter reading can be checked strip by strip and each
+  output's *mA per LED* (Setup) adjusted to match.
+- **Battery** (boards that measure it): the voltage as a bar from the cut-off to a full cell, with the
+  cells and the cut-off under it, "Low" near the cut-off, or the countdown to lights off.
+- **Lights on**: lights the car as if the lights switch were on, to check LEDs without a receiver
+  (off again at Done).
+- **Live RC input** bars, updated about ten times a second.
+- **Flash each lamp in strip order**: walks along the strip one lamp at a time, to check wiring
+  and counts.
+
+### Lamps
+
+The lamp list in strip order, starting at the controller. Tap a lamp to rename it, change its type,
+its Running / Function / Dark colours and its place on the car view (it flashes on the car as you
+edit). Add lamps at the end, remove or reorder them, or start from a body-kit preset. Adding or
+removing lamps takes effect after a reboot; everything else is live.
+
+
+### Colours
+
+Hue, saturation and brightness sliders for each colour slot except the underglow's, with **Show on
+the car**: while the screen is open the car lights only what uses the colour you are editing. Also
+the global **Brightness limit, all LEDs**.
+
+The **Underglow** card (when the underglow has LEDs) sets its colours (Underglow 1, Underglow 2 and
+Knob colour: hue and saturation), brightness, brightness limit, effect speed (1 to 10) and the
+effect used without an underglow switch. **Show this effect on the car** runs any effect on the
+underglow, whatever the switch says, while the screen is open. See [Underglow](#underglow).
+
+### RC
+
+- **Receiver**: type (SBUS, Sanwa SSL, PWM) and channel count. Takes effect after a reboot.
+- **Deadband**: throttle and steering, 0 to 30 % of travel.
+- **Channel ranges**: live bars for each channel. **Learn ranges from the transmitter**: move every
+  stick, trigger, wheel and switch to both ends, then **Save ranges**. Works for SBUS and Sanwa
+  channels and for the PWM inputs. Let go of the sticks before pressing Save: throttle and steering
+  neutral are measured again as the ranges are saved (all receivers from v1.13.7; PWM only before),
+  so no reboot is needed. For SBUS and Sanwa the centre in use shows under the bars.
+- **Switches and knobs** (serial receivers with more than 3 channels, and PWM receivers): for each of
+  AUX1 to AUX5 (CH4 to CH8; a PWM receiver's AUX1 and AUX2 are its CH3 and CH4), its job and number of switch positions (2 to 9, evenly spaced):
+
+  | Job | What it does |
+  |---|---|
+  | Not used | |
+  | Lights on / off | First position off, any other on |
+  | High beam flash | First position off, any other flashes the high beams |
+  | Underglow mode | Each position runs the effect picked for it below the channel (see [Underglow](#underglow)); the position the switch is in is highlighted |
+  | Underglow knob | A knob or slider turns the hue of the underglow's Knob colour, or the underglow brightness (picked beside it) |
+  | Spectator lights on / off | First position off, any other on |
+
+  Defaults: AUX1 lights, AUX2 high beam, AUX3 underglow mode (9 positions), AUX4 underglow colour
+  knob, AUX5 not used. If two channels have the same job, the lower one wins.
+- With a PWM receiver: live pulse widths in µs for all four inputs and the learned neutral for
+  throttle and steering. An aux wire that isn't sending pulses shows "No signal".
+- **Reverse channels** (at the bottom): a switch for each channel (SBUS and Sanwa: CH1 to the last channel;
+  PWM: CH1 to CH4), with live steering and throttle bars for serial receivers. Works
+  straight away, no reboot. Saved in `config.json`, profiles and exports.
+
+### Setup
+
+- **Profiles**: save, load, replace and delete (two taps to confirm).
+- **LED outputs**: for each output (Car strip RGBW part, Car strip RGB part, Underglow, Spectator
+  lights): pin, LED count, chipset (see *Chipsets* below) and colour order (RGB, RBG, GRB, GBR,
+  BRG, BGR). **Test the colour order** lights the output red, then green, asks what you saw, works
+  out the right order, saves it and confirms with blue. **mA per LED, full white** for the power
+  limit (about 55 for WS2812B, 80 for SK6812 RGBW; 0 leaves the output out). Also the **LED power
+  switch** pin. Pins, counts and chipsets need a reboot; colour order and mA are live. The **LED
+  driver** line shows which driver sends the LED data and how it's doing. On the
+  SuperMini, **Board's RGB LED**: show the status LED on it (on by default), its colour order (RGB by default)
+  with the same colour-order test, and the status LED brightness. All live.
+- **Power limit**: the limit in mA (0 = off), the board's own current with Wi-Fi on, and **Keep the
+  car lamps bright**. Kept with the board, not in profiles. All live.
+- **Battery** (boards that measure it): the low-battery cut-off on or off, the cells (Auto, 2S, 3S, 4S),
+  the cut-off per cell (3.00 to 3.80 V), and **Correct the reading**: type what a meter shows across the
+  battery and tap *Correct to this*. Kept with the board, not in profiles. All live.
+- **Features**: Turn signals, Underglow, Spectator lights, Hazards when idle (and which lamps flash
+  with them), HID-style headlights, Fog lamps (not used yet). All live.
+- **Timings**: hazards start after (s), hazard flash (ms), turn signal flash (ms), turbo above (%),
+  spectator bar full at (%), spectator turbo flash above (%), spectator flash (ms), lights off when
+  idle (s).
+- **Wi-Fi**: the end of the network name, password (8+ characters, empty = open), seconds to join
+  after power-up. The name is always `PixelDrift-` plus up to 4 letters or numbers that you choose
+  (e.g. `PixelDrift-Dev1`); leave it empty for the board's own 4 characters from its MAC address.
+  Name and password need a reboot. From v1.5.0: a whole Wi-Fi name kept by older firmware is turned
+  into its last part when the car starts (`PixelDrift-Dev1` stays `Dev1`, `MyRCcar` becomes `Ccar`).
+- **This page**: menu bar at the top or bottom. Kept with the board, not in profiles.
+- **Backup**: **Export settings** downloads `pixeldrift-<profile>.json` (or
+  `pixeldrift-config.json`); **Import** loads one back. The Wi-Fi password is never exported.
+- **Advanced**: edit `config.json` directly.
+- **Hardware** (the controller board, e.g. ESP32-S3 SuperMini) and **Firmware**: the running version
+  and build date, and (from v0.9.0) updates over Wi-Fi.
+- **Reboot** and **Factory reset** (rebuilds the settings from `main.cpp`'s defaults; profiles are
+  kept).
+
+When a change needs a reboot, a banner at the top offers **Reboot now**. Things that need a reboot:
+LED pins, LED counts and chipsets, adding or removing lamps, the receiver type or channel count,
+and the Wi-Fi name or password. Everything else applies straight away.
+
+### Welcome page
+
+`http://192.168.4.1/` shows the PixelDrift logo, the build version, the GazTech Industries logo at the bottom, up to two **Load and
+drive** buttons for the profiles used last, and **Settings**. A profile button loads the profile,
+saves, and turns Wi-Fi off; if the profile needs a reboot (different pins, lamps or receiver) the
+car restarts into it with Wi-Fi off.
+
+---
+
+## Receivers
+
+All three receiver types are built into every firmware. The RC page picks one (saved in
+`config.json`, read at boot).
+
+| | SBUS | Sanwa SSL | PWM |
+|---|---|---|---|
+| Channels | 3 to 8 | 4 | Up to 4 inputs: CH1 steering, CH2 throttle, CH3 Aux 1, CH4 Aux 2 |
+| Wiring | Serial RX pin | Serial RX pin | CH1 GPIO6, CH2 GPIO5, CH3 GPIO7, CH4 RX pin (GPIO44) |
+| Signal | 100000 baud, inverted (handled in firmware, no inverter needed) | 115200 baud, not inverted | 50 Hz servo pulses |
+| Aux switches | AUX1..AUX5 = CH4..CH8 | AUX1 = CH4 | AUX1 = CH3, AUX2 = CH4 (each only while its wire sends pulses) |
+| Lost signal | No good frame for 500 ms (failsafe or lost-frame flag set) | No frame for 500 ms | No throttle pulse for 500 ms |
+
+Channel order for serial receivers: **CH1 steering, CH2 throttle, CH3 gyro** (read, not used yet),
+then AUX1 to AUX5.
+
+All three receiver decoders are separate libraries in the GazTech Industries organisation, pulled
+in through `lib_deps` (see [Building](#building-the-firmware)):
+[SBUS_decoder](https://github.com/GazTech-Industries/SBUS_decoder),
+[Sanwa_SSL_Decoder](https://github.com/GazTech-Industries/Sanwa_SSL_Decoder) and
+[RC_PWM_Decoder](https://github.com/GazTech-Industries/RC_PWM_Decoder). `main.cpp` does the
+calibration, reverse, signal-loss and filtering on top of them.
+
+**SBUS** uses the `gti::SbusRx` decoder (SBUS_decoder, from v1.5.2; in `main.cpp` before that). Frames are found by the quiet gap the receiver
+leaves between them: the serial port hands over everything that arrived once the line has been
+quiet for about 0.9 ms, and only a whole 25-byte frame (0x0F first, a valid footer last) counts.
+Searching the byte stream for 0x0F instead (as the Bolder Flight library did up to v1.0.0) can lock
+onto a 0x0F inside a frame after a few bytes are lost, for example while config.json is saved to
+flash, and then reads the same wrong values as good frames: every channel stuck low, steering
+hard left. Default ranges are 192 to 1792 (FlySky-style SBUS); learn the real ranges on the RC page.
+
+**Serial throttle and steering neutral** (SBUS and Sanwa, from v1.13.7) is learned like a PWM
+receiver's: from the first 40 good frames after power-up, and again whenever new ranges are saved
+on the RC page. Throttle and steering are measured from that neutral to each calibrated end, so a
+transmitter whose sticks don't rest exactly half way between the ends (trim, sub-trim, a 7:3
+throttle split) still reads 0 at rest. A reading outside the middle half of the range (a stick
+held) isn't trusted: at power-up the middle of the range is used, and on a re-measure the old
+neutral is kept. Before v1.13.7 the centre was always the middle of the range.
+
+**Sanwa SSL** uses the `gti::SslRx` decoder (Sanwa_SSL_Decoder). Each 10-byte frame ends in a checksum, and the decoder only takes a frame whose checksum and
+channel values (500 to 2500 µs) are right, so it doesn't have SBUS's problem: after lost bytes it
+drops the broken frame and picks up again at the next header or quiet gap. The frames it drops
+show on the RC screen as broken frames skipped (from v1.1.2; before that only SBUS's were counted).
+Sanwa ranges can be learned anywhere in 500 to 2500 µs from v1.13.7; before that, ends above
+1968 were cut off, which also moved the centre. The default ranges are still SBUS's 192 to 1792,
+so learn the ranges after switching a car to Sanwa.
+
+**PWM** inputs are measured by `gti::PwmRx` (RC_PWM_Decoder, from v1.5.2; `src/rc_pwm.cpp` before
+that), timed in hardware with the ESP32-S3's MCPWM capture unit, so Wi-Fi and LED
+updates don't make the readings jitter (the C3 falls back to GPIO interrupts). Each reading is the
+median of the last three pulses. Throttle and steering **neutral is learned in the first half
+second** after the receiver starts (within 100 µs of 1500 µs, otherwise 1500 is used), so leave the
+sticks centred while the car powers up. It is measured again (the same way, but keeping the old
+neutral if a stick is held) whenever new PWM ranges are saved on the RC page. The ends default to 1000 / 2000 µs; learn them on the RC
+page. While a PWM receiver is selected, GPIO 5, 6 and 7 can't be used for LEDs, and the page moves
+any LED output off them.
+
+From v1.11.0 a PWM receiver has **up to four wires**. Throttle (GPIO5), steering (GPIO6) and Aux 1
+(GPIO7, the old "aux" input) stay where the 3-wire setup had them, and Aux 2 uses the RX pin
+(GPIO44), which a PWM receiver doesn't otherwise need. Aux 1 and Aux 2 are AUX1 and AUX2 on the RC
+screen: the same jobs, switch positions, ranges and reverse switches as an SBUS receiver's AUX1 and
+AUX2 (CH4 / CH5), so a profile keeps its aux jobs when the receiver type changes. An aux wire counts
+only while its pulses keep coming (as for the throttle, 500 ms), so a car with only steering and
+throttle wired works as before; while the throttle signal is lost the aux switches keep their last
+positions. `rc.pwmCal` holds four ranges, in the order throttle, steering, aux 1, aux 2 (a
+`config.json` from before v1.11.0 has the first three and loads unchanged). The S3 times all four
+with MCPWM capture (three in group 0, the fourth in group 1); that hardware is separate from the RMT
+peripheral the LED outputs use, so the two don't share anything.
+
+On the **PixelDrift PCB** (`pixeldrift_rev-1_0` build, from v1.17.0) a PWM receiver has **two
+wires**: throttle on PWM1, the RX pin (GPIO44), always, and a second wire on PWM2 (GPIO1). The RC
+page's "Second wire" list makes that wire steering (the default) or Aux 1, saved as `rc.pwmWire2` (`"steering"` or
+`"aux1"`) and applied straight away, no reboot. With Aux 1 the car has no steering input (it reads
+straight, so no turn signals from steering); with steering there's no aux switch, so the lights follow
+the throttle. The wire that changes job starts afresh: steering learns its neutral from its first
+pulses again. `rc.pwmCal` keeps its four ranges; only the two in use are learned. Other builds keep
+all four wires and ignore `rc.pwmWire2`.
+
+---
+
+## Hardware and wiring
+
+### Boards
+
+| Board | PlatformIO env | Status |
+|---|---|---|
+| ESP32-S3 SuperMini | `esp32s3_supermini` | Main board 1 (test bench). Board file in `boards/` |
+| Seeed XIAO ESP32S3 | `seeed_xiao_esp32s3` | Main board 2 (in the car) |
+| Seeed XIAO ESP32C3 | `seeed_xiao_esp32c3` | Shelved: it still builds, but isn't tested |
+
+All use the same 4 MB partition table with two OTA app slots (`partitions_4MB_ota.csv`, also used
+on 8 MB boards):
+
+| Partition | Offset | Size | Holds |
+|---|---|---|---|
+| nvs | 0x9000 | 20 KB | Preferences (OTA notes) |
+| otadata | 0xE000 | 8 KB | Which app slot boots |
+| app0 | 0x10000 | 1.75 MB | Firmware |
+| app1 | 0x1D0000 | 1.75 MB | Firmware (the other OTA slot) |
+| spiffs (LittleFS) | 0x390000 | 384 KB | `config.json`, profiles |
+| coredump | 0x3F0000 | 64 KB | |
+
+### Default pins
+
+These are the factory defaults. Each LED output and the LED power switch can be moved to any pin in
+the board's list from *Setup > LED outputs*.
+
+| Function | XIAO ESP32S3 | ESP32-S3 SuperMini | XIAO ESP32C3 |
+|---|---|---|---|
+| Car strip, RGB part | D0 (GPIO1) | GPIO1 | GPIO0 |
+| Underglow | D1 (GPIO2) | GPIO2 | GPIO1 |
+| Car strip, RGBW part | D2 (GPIO3) | GPIO3 | D0 (GPIO2) |
+| LED power switch | D3 (GPIO4) | GPIO4 | D1 (GPIO3) |
+| Spectator lights | D9 (GPIO8) | GPIO8 | D2 (GPIO4) |
+| SBUS / Sanwa receiver | D7 / RX (GPIO44) | RX (GPIO44) | UART1, not set up for this board yet |
+| PWM throttle / steering / aux 1 | D4 / D5 / D8 (GPIO 5 / 6 / 7) | GPIO 5 / 6 / 7 | D3 / D4 / D5 (GPIO 5 / 6 / 7) |
+| PWM aux 2 | D7 / RX (GPIO44) | RX (GPIO44) | D10 (GPIO10) |
+
+LED pins the page offers: XIAO ESP32S3 D0 to D5 and D8 to D10; SuperMini GPIO1 to GPIO13 (GPIO43 /
+44 are the receiver's serial port and GPIO48 is the on-board RGB LED, which can show the status
+LED: see *Status LED*).
+
+**PixelDrift PCB rev 1.0** (env `pixeldrift_rev-1_0`, a SuperMini on the carrier board): the four LED
+outputs go through the board's 5 V buffer to the 8-pin LED socket J17, so the page offers only those
+four pins, named after their J17 pin. Swap outputs between them if the wiring needs it. There's no
+LED power switch on this board.
+
+| Function | Pin |
+|---|---|
+| Car strip, RGB part | J17 pin 3 (GPIO2) |
+| Car strip, RGBW part | J17 pin 4 (GPIO3) |
+| Spectator lights | J17 pin 5 (GPIO4) |
+| Underglow | J17 pin 8 (GPIO5) |
+
+### LED outputs
+
+There are four outputs:
+
+- **Car strip**: one chain of lamps, split across two pins. The first *N* lamps in the list are on
+  the **RGBW** output (e.g. SK6812 RGBW), the rest on the **RGB** output (WS2812B). Set *N* with the
+  RGBW part's LED count; the RGB part is the rest. With no RGBW LEDs, set it to 0.
+- **Underglow**: its own strip, up to 60 LEDs, even count.
+- **Spectator lights**: its own strip, up to 20 LEDs.
+
+Chipsets (single data wire, picked per output on the Setup page):
+
+| Chipset | Notes | Driven with the timing of |
+|---|---|---|
+| WS2812B, WS2812 | the usual 5 V strips | WS2812 |
+| WS2813, WS2815 | backup data line; WS2815 is 12 V | WS2812 (as WLED does) |
+| SK6812 | RGB or RGBW | SK6812 |
+| WS2814 | RGBW, 12 / 24 V: use it on the RGBW output | SK6812 (as WLED does) |
+| SM16703 | | SK6812 (same timing in FastLED) |
+| WS2811, APA104 | WS2811 is usually 12 V, one chip per 3 LEDs | WS2811 800 kHz |
+| WS2811_400 | a WS2811 strapped for 400 kHz | WS2811 400 kHz |
+| APA106, PL9823 | 5 mm / 8 mm through-hole LEDs | APA106 |
+
+Whether an output is RGB or RGBW comes from the output (the RGBW part of the car strip), not the
+chipset. Two-wire chips with a clock line (APA102, WS2801, ...) aren't supported. The colour order
+is applied in software, so a strip with the wrong order can be fixed live with *Test the colour
+order*.
+
+List every LED on the strip as a lamp, including spare ones after the last lamp (as *Other*, all
+off). The controller only sends data for the LEDs it knows about, so an LED past the end of the
+list never gets set and may flicker or copy its neighbours.
+
+### Example: the XIAO ESP32S3 car
+
+- An SK6812 RGBW strip on **D2** for the front: 11 lamps (a spare, the LF headlight, four left
+  sidelights, four right sidelights, the RF headlight). The `seeed_xiao_esp32s3` env sets
+  `SET_NUM_OF_RGBW=11` to match.
+- The rest of the lamps (brake, reverse, exhaust...) on the RGB output, **D0**.
+- Underglow on **D1**.
+- SBUS receiver on **D7**, 5 channels.
+- The XIAO ESP32S3 needs its external U.FL antenna fitted for Wi-Fi.
+
+### Notes
+
+- **Logic levels**: the ESP32 is a 3.3 V part. Most WS2812-type strips take 3.3 V data at short
+  distances; a 74HCT-type level shifter helps on long runs. Check that a receiver's signal isn't
+  above 3.3 V.
+- **Power**: power the LEDs from the car's 5 V supply, not the board. The LED power switch pin can
+  drive a MOSFET so the LEDs draw nothing while the lights are off.
+- **Wi-Fi power**: the access point transmits at 15 dBm on the XIAO ESP32S3 and 8.5 dBm on the
+  other boards. Many SuperMini boards can't hold a connection at full power (small antenna and
+  regulator).
+- **LED data and Wi-Fi**: on the ESP32-S3 the LEDs are sent by PixelDrift's own RMT driver
+  (`src/led_rmt.cpp`): bigger buffers and a flash-safe interrupt, so Wi-Fi and settings saves can't
+  push a colour onto the wrong LED. *Setup > LED outputs* shows its frame counters. FastLED's own
+  driver is only used on other chips (since 1.12.0 it's left out of S3 builds, saving about 95 KB).
+- **Flicker on one LED** is almost always wiring: a flickering first LED on Garf's car was a bad
+  joint. Reflow the joints and check the data line before suspecting the firmware.
+
+---
+
+## Building the firmware
+
+### On GitHub (no setup needed)
+
+`.github/workflows/build-firmware.yml` builds every board on GitHub Actions:
+
+- on every pull request (one check per board),
+- on pushes to `main` and `dev-*` branches (merges into the dev branch keep its build caches warm),
+- by hand from the Actions tab (*Run workflow*).
+
+Each run's **Artifacts** (Actions tab, or the PR's checks > Details > Summary) hold a zip per board
+with `firmware.bin`, `firmware-factory.bin`, `bootloader.bin`, `partitions.bin` and `boot_app0.bin`,
+kept for 30 days.
+
+After a push to `main` where every board built, a bot commit puts
+the new files into the repository's **`firmware/`** folder:
+
+```
+firmware/<board>/pixeldrift-<board>-v<version>.bin          app only (OTA, or flash at 0x10000)
+firmware/<board>/pixeldrift-<board>-v<version>-factory.bin  full image (flash at 0x0)
+firmware/README.md, firmware/VERSION
+```
+
+Older builds stay in that folder's git history. Don't edit `firmware/` by hand, and pull before
+pushing to `main` (the bot commit lands a few minutes after a merge). A change that only touches
+`firmware/` or Markdown files doesn't start a build.
+
+### Locally with PlatformIO
+
+1. Install [PlatformIO](https://platformio.org/) (VS Code extension or `pip install platformio`).
+2. The receiver libraries (SBUS, Sanwa SSL, RC PWM) are fetched from GitHub by `lib_deps` on the
+   first build, so there's nothing to clone. All three are pinned to a release tag
+   (`#v1.0.0`); to take a new library version, change the tag. To work on a library and the
+   firmware together, swap its `lib_deps` line for the path of your local clone (keep that change
+   out of commits).
+3. Build and upload from the repository root:
+
+   ```sh
+   pio run -e seeed_xiao_esp32s3                      # build
+   pio run -e seeed_xiao_esp32s3 -t upload            # build and flash over USB
+   pio device monitor -b 115200                       # serial log
+   ```
+
+   Replace the env with `esp32s3_supermini` or `seeed_xiao_esp32c3` as needed. On Windows, if
+   esptool's progress output crashes the upload, set `PYTHONIOENCODING=utf-8`.
+
+The platform is [pioarduino](https://github.com/pioarduino/platform-espressif32), pinned to release
+`61.04.00` (Arduino core 4.0.0 on ESP-IDF 6.1). `custom_sdkconfig` in `platformio.ini` turns off
+Wi-Fi and network features the car doesn't use (WPA3 and other WPA supplicant extras, IPv6, PPP,
+Bluetooth, mDNS) to save flash, so PlatformIO rebuilds the framework libraries: the **first build
+takes about 15 minutes** and downloads ESP-IDF, and later builds are normal speed. CI caches the
+rebuilt framework per board, so only a run after a change to those settings (or the platform pin)
+rebuilds it; the run's Summary says which. Logging and
+assert messages are unchanged. Libraries: ArduinoJson 7, ESPAsyncWebServer 3, FastLED 3.10, and the GazTech SBUS, Sanwa SSL and RC PWM decoders.
+
+Two pre-build scripts run every build:
+
+- `tools/embed_ui.py` gzips `ui/index.html`, `ui/welcome.html`, the manifest and icons into
+  `include/ui_*.h` (generated, git-ignored). Edit the pages in `ui/`, not the headers.
+- `tools/build_date.py` writes today's date into `include/build_date.h` for the "Build Ver" line.
+
+---
+
+## Installing and updating firmware
+
+### Which file?
+
+| File | What it is | Use it for |
+|---|---|---|
+| `firmware-factory.bin` (`...-factory.bin` in `firmware/`) | Bootloader, partition table, OTA selector and app in one | First install over USB, at **0x0** |
+| `firmware.bin` (`...-v<version>.bin` in `firmware/`) | The app only | Updates over Wi-Fi, or USB at **0x10000** |
+
+Pick the file for your board: XIAO firmware won't run on a SuperMini, and the Wi-Fi updater
+refuses it.
+The latest build of each board is in the repository's [`firmware/`](firmware/) folder.
+
+### Over USB
+
+Put the board in download mode if it doesn't connect: hold **BOOT**, press and release **RESET**
+(or plug in USB while holding BOOT), then let go.
+
+**In a browser** (Chrome or Edge on a computer): open
+[ESP Tool (esptool-js)](https://espressif.github.io/esptool-js/), **Connect**, choose the board's
+port, add `firmware-factory.bin` at address **0x0**, **Program**. Press RESET afterwards.
+
+**With esptool**:
+
+```sh
+esptool --chip esp32s3 write-flash 0x0 pixeldrift-seeed_xiao_esp32s3-v1.0.0-factory.bin
+# app only, keeping the bootloader and partition table:
+esptool --chip esp32s3 write-flash 0x10000 pixeldrift-seeed_xiao_esp32s3-v1.0.0.bin
+```
+
+(Older esptool versions spell it `esptool.py ... write_flash`. Use `--chip esp32c3` for the C3.)
+
+**With PlatformIO**: `pio run -e <board> -t upload` writes all the parts.
+
+The full image rewrites everything from 0x0 to the end of the app, which also clears the NVS area
+(OTA notes). `config.json` and profiles are in the LittleFS area past it and are
+kept.
+
+### Over Wi-Fi (OTA), from v0.9.0
+
+> Firmware before 1.0.0 can't install PixelDrift firmware over Wi-Fi (it has no updater, or looks
+> for the old firmware tag), so the first install of 1.0.0 or later has to be over USB. After that,
+> updates can go over Wi-Fi.
+>
+> **Cars on 1.0.0 to 1.4.0:** the Setup page in those versions refuses every file with "That file
+> isn't PixelDrift firmware." (its check looked for the old tag). The car itself checks the file
+> correctly, so send it with `tools/ota_upload.py` from a laptop joined to the car's Wi-Fi instead
+> of the page (no USB needed):
+>
+> ```
+> python tools/ota_upload.py firmware/esp32s3_supermini/pixeldrift-esp32s3_supermini-v1.4.1.bin
+> ```
+>
+> It makes the same checks as the page, sends the file, and the car reboots into it. From 1.4.1 the
+> page works again.
+
+1. Download `firmware.bin` for the board (a run's Artifacts, or `firmware/<board>/` in the repo).
+2. Join the car's Wi-Fi and open *Settings > Setup > Firmware*.
+3. **Choose firmware.bin...**. The page checks the file before sending it: it must be an ESP32 app
+   image, carry the PixelDrift firmware tag for **this board**, and fit the app slot. A
+   `firmware-factory.bin` is refused (it's for USB).
+4. **Install x.y.z**. A progress bar shows the upload (about a minute). The car writes it into the
+   other app slot while the lights keep running, checks it, then reboots into it. Rejoin the Wi-Fi
+   to carry on: the page reloads by itself once the car has restarted, and (from v0.9.1) says
+   whether the update worked, or failed and the car went back to the old firmware, in a popup
+   you close with its button (from v0.9.2). The welcome page shows it too, if that's what opens.
+
+If the file is wrong or the upload stops, the car keeps the firmware it had. If the bootloader has
+rollback enabled (it does in current builds), new firmware has to run for 5 seconds before it is
+kept; firmware that crashes at boot is swapped back automatically and the page says so. **Go back
+to x.y.z** (two taps) switches to the previous firmware in the other slot by hand.
+
+Every build carries a tag `PDFW1:<board>;<version>;` (`FIRMWARE_TAG` in `main.cpp`) with the board
+name `esp32s3_supermini`, `xiao_esp32s3` or `xiao_esp32c3`. Renaming those breaks Wi-Fi updates
+between builds, and so does changing the `PDFW1` prefix.
+
+---
+
+## Version numbers
+
+The firmware version is `MAJOR.MINOR.FIX`, set in one place near the top of `src/main.cpp`:
+
+```cpp
+#define VERSION_MAJOR 0
+#define VERSION_MINOR 8
+#define VERSION_FIX 1
+```
+
+The car shows it as **Build Ver 0.8.1 26.11.2026** (version, then the build date as DD.MM.YYYY) on
+the welcome page and the Setup screen, prints it on the serial log at boot, and sends it in
+`GET /api/status` as `version` and `buildDate`. The date is filled in at build time.
+
+Every PR bumps the version once, from its base branch:
+
+| The PR... | Bump |
+|---|---|
+| fixes a bug, makes a small tweak, or changes only docs | FIX (0.8.0 to 0.8.1) |
+| adds a feature, setting, page or API call | MINOR, FIX to 0 (0.8.1 to 0.9.0) |
+| breaks something, e.g. old `config.json` or profiles no longer load | MAJOR, the rest to 0 |
+
+See [`CONTRIBUTING.md`](CONTRIBUTING.md) for the full rule.
+
+---
+
+## Settings file and API
+
+Settings live in **`/config.json`** on the LittleFS partition. On first boot, or after a factory
+reset, it is built from the defaults in `main.cpp`'s *USER CONFIGURABLE AREA*. A file that can't
+be read is renamed `/config.bad.json` and replaced with the defaults. Profiles are
+`/profile1.json` to `/profile8.json`.
+
+Top-level keys: `ledPowerPin`, `maxBrightness`, `underglowMaxBrightness`, `outputs`
+(`carRgb`, `underglow`, `carRgbw`, `spectator`: `pin`, `chip`, `order`, `count`), `colours`
+(`[h, s, v]` per slot), `lamps` (`name`, `type`, `run`, `fn`, `dark`, optional `pos`), `features`,
+`timings`, `rc` (`protocol`, `channels`, `cal`, `pwmCal`, `deadband`, `reverse`, `aux`), `underglow`
+(`switch`: the effect for positions 1 to 9, `noSwitch`, `brightness`, `speed`, `knob`: `hue` or `brightness`), `wifi` (`suffix`,
+`password`, `apWindowS`; an older `ssid` is read once and turned into `suffix`), `page` (`menu`), `power`,
+`statusLed` (`brightness`), `onboardLed` (`status`, `order`; kept with the board), `ledDriver` and `profile`. The *Advanced* card shows the whole file.
+
+The page talks to the car over a small JSON API (documented at the top of `src/web.cpp`):
+
+| Call | What it does |
+|---|---|
+| `GET /api/config`, `POST /api/config` | Read / change settings (any part; missing keys keep their value). Replies say whether a reboot is needed |
+| `GET /config.json` | Export as a download |
+| `GET /api/status`, `GET /api/live` | Version, Wi-Fi and live readings; `/api/live` streams them ~10 times a second (server-sent events) |
+| `GET /api/board` | The board's LED pins, names and limits |
+| `GET /api/profiles`, `POST /api/profiles` | List; `{"save"}`, `{"load"}`, `{"delete"}` a profile |
+| `POST /api/drive` | Load a profile (optional), save, Wi-Fi off |
+| `POST /api/preview` | Lights-on preview, colour preview, colour-order test, underglow effect preview |
+| `POST /api/identify` | Flash one lamp, or each lamp in turn |
+| `POST /api/exit`, `/api/reboot`, `/api/reset` | Done, reboot, factory reset |
+| `GET /api/update`, `POST /api/update`, `POST /api/rollback` | Firmware update over Wi-Fi (v0.9.0+) |
+
+---
+
+## Developer switches in main.cpp
+
+The *USER CONFIGURABLE AREA* at the top of `src/main.cpp` sets the **factory defaults**: the lamp
+list (`CAR_LAMPS`), colours, timings, chipsets and colour orders, the default receiver (`SBUS`,
+`SANWA` or `RC_PWM`) and channel count, and the feature defaults (`TURNSIGNALS`, `FOGLAMPS`,
+`NEONS`, `SPEC_LIGHTS`, `HAZARDS`, `HEADLIGHT_HID`). They are copied into `config.json` on first
+boot and after a factory reset. After that the web page is the place to change things.
+
+Other switches there:
+
+| Define | Effect |
+|---|---|
+| `CONFIG_FROM_SOURCE` | Rebuild `config.json` from `main.cpp` at every boot. Page changes then last only until power-off |
+| `LED_SET_COLOR_ORDER` | LED test: cycles red, green, blue to check colour order. No receiver code is built |
+| `LED_SET_COLORS` | LED test: cycles the light modes to tune colours. No receiver code is built |
+| `RC_INPUT_TEST` | Prints receiver readings on the serial log; lights don't run |
+| `DEBUG_PRINT` | Extra serial logging (states, channels, fades) |
+
+The serial log runs at 115200 baud over the board's USB port.
+
+---
+
+## Troubleshooting
+
+| Problem | Try |
+|---|---|
+| Can't see the car's Wi-Fi | Look for PixelDrift-XXXX. Join within the window (2 min by default) after power-up; power-cycle to reopen it. On a XIAO, fit the antenna |
+| Phone joins but the page won't load | Go to http://192.168.4.1 (not https). Accept "stay connected without internet"; turn mobile data off briefly |
+| Laptop loses web pages while on the car's Wi-Fi as well as its own | Firmware 1.12.2 or later fixes this (the car's DNS only answers its own names). After updating, run `ipconfig /flushdns` once to clear names Windows cached as 192.168.4.1 |
+| Page stalls on a phone | `tools/web_check.py` (from a laptop on the car's Wi-Fi) times the car's replies. If it runs clean, the issue is the phone's connection |
+| Colours wrong on a strip | *Setup > LED outputs > Test the colour order* |
+| Lamps beyond a point copy others or flicker | The lamp list is shorter than the strip: add spare *Other* lamps up to the real LED count |
+| Lamp count or pin change did nothing | Reboot (banner at the top) |
+| Brake, reverse or hazards misbehave with the sticks centred | Raise the throttle deadband; learn the channel ranges |
+| Turn signals on the wrong side, or steering / throttle / a switch backwards | *RC > Reverse channels*: reverse that channel |
+| Throttle or steering off-centre at power-up | Leave the sticks centred for the first half second after power-up. Saving learned ranges on the RC page measures the centre again |
+| "No receiver signal" | Check the receiver type and wiring (serial RX pin or GPIO 5/6/7) and that the transmitter is bound. The line under it on the RC screen says whether anything arrives on the RX pin |
+| RC readings stuck low, no "No receiver signal" | Firmware before v1.0.1 could lock onto the wrong byte of the SBUS stream after a settings save (see [SBUS](#receivers)); reboot, and update. On v1.0.1, check the line under the receiver type on the RC screen and the receiver's failsafe setting |
+| Android won't install the app | See [Home-screen app](#home-screen-app) |
+| Wi-Fi update refused | Use `firmware.bin` (not `-factory`) built for the same board |
+| "That file isn't PixelDrift firmware." with the right file | The car is on 1.0.0 to 1.4.0, whose page check is broken: use `tools/ota_upload.py` (see [Over Wi-Fi](#over-wi-fi-ota-from-v090)) |
+
+---
+
+## Project layout
+
+```
+platformio.ini              boards, libraries, build flags
+partitions_4MB_ota.csv      two OTA app slots + LittleFS
+boards/                     ESP32-S3 SuperMini board definition
+src/main.cpp                lights logic, receiver handling, factory defaults (USER CONFIGURABLE AREA)
+src/config.cpp/.h           config.json, validation, profiles
+src/web.cpp/.h              Wi-Fi access point, web server and API
+src/ota.cpp/.h              firmware updates over Wi-Fi (v0.9.0+)
+ui/                         index.html (settings), welcome.html, manifest and icons
+tools/embed_ui.py           gzips ui/ into include/ui_*.h at build time
+tools/build_date.py         build date for "Build Ver"
+tools/web_check.py          laptop soak test of the car's web server
+tools/ota_upload.py         send firmware.bin to a car over Wi-Fi from a laptop
+docs/images/                logo for this README
+.github/workflows/          GitHub Actions build and firmware/ publishing
+firmware/                   latest built .bin files per board (written by CI)
+CONTRIBUTING.md             versioning and CI notes
+```
+
+---
+
+## History
+
+PixelDrift started as a mash up of some addressible LED code found online. 
+It has been depolyed on an ESP32 on car for a couple of years, working well, but needed to be re-coded to 
+update any of the settings. 
+I have used Claude to help me build a self hosted webpage to be able to change the settings in real time, 
+from your phone. This makes it acessible to all to use.  
+
+---
+
+## Licence
+
+PixelDrift is free software under the [GNU General Public License v3.0](LICENSE): you can use,
+change and share it, and if you share a changed version you share its source under the GPL too.
+The PixelDrift name and logo are not covered by the code licence.
