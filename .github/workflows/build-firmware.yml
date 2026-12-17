@@ -336,7 +336,9 @@ jobs:
   publish:
     name: Copy firmware into firmware/
     needs: build
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    # not when release.yml calls this to build a tag (inputs.ref set): a "Run workflow" release
+    # runs on main, and its firmware/ commit would race the merge's own publish
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && !inputs.ref
     runs-on: ubuntu-latest
     permissions:
       contents: write
