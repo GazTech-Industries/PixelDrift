@@ -1,6 +1,6 @@
 # Firmware
 
-Latest build of `main`: **v1.19.0**, built 17.12.2026 from commit `66aca12`.
+Latest build of `main`: **v1.19.0**, built 17.12.2026 from commit `5a0ffb1`.
 GitHub Actions updates this folder after every push to that branch (e.g. a merged PR);
 don't edit it by hand. Older builds are in this folder's git history.
 
