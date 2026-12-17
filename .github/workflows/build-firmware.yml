@@ -48,10 +48,16 @@ on:
   workflow_dispatch:
   # release.yml builds the tagged commit with this workflow (the publish job doesn't run then)
   workflow_call:
+    inputs:
+      ref:
+        description: "Commit to build (release.yml passes the tagged commit)"
+        type: string
+        default: ""
 
 # A newer push to the same branch or PR cancels the build still running for the older one.
 concurrency:
-  group: build-firmware-${{ github.event.pull_request.number || github.ref }}
+  # (release.yml's call is keyed on the tagged commit, so a push to main never cancels a release)
+  group: build-firmware-${{ inputs.ref || github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -69,6 +75,8 @@ jobs:
       envs: ${{ steps.list.outputs.envs }}
     steps:
       - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.ref }}
       - id: list
         name: Read [env:...] sections from platformio.ini
         run: |
@@ -93,6 +101,9 @@ jobs:
         env: ${{ fromJson(needs.envs.outputs.envs) }}
     steps:
       - uses: actions/checkout@v5
+        with:
+          # empty (PRs, pushes) = the event's commit; release.yml passes the tagged commit
+          ref: ${{ inputs.ref }}
 
       # - name: Get the Sanwa SSL decoder library
       #   uses: actions/checkout@v5
@@ -313,7 +324,7 @@ jobs:
       - name: Upload the firmware
         uses: actions/upload-artifact@v5
         with:
-          name: firmware-${{ matrix.env }}-v${{ steps.files.outputs.version }}-${{ github.event.pull_request.head.sha || github.sha }}
+          name: firmware-${{ matrix.env }}-v${{ steps.files.outputs.version }}-${{ inputs.ref || github.event.pull_request.head.sha || github.sha }}
           path: ${{ runner.temp }}/firmware/
           if-no-files-found: error
           retention-days: 30

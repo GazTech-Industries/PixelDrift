@@ -7,7 +7,10 @@
 #      (or on GitHub: Releases > Draft a new release > Choose a tag > type v1.20.0 > Create new tag,
 #      then *Publish*; this workflow fills in the files and notes of that release).
 #      A tag with a suffix, e.g. v1.20.0-beta.1, makes a pre-release: same files, but the install
-#      page stays on the last full release.
+#      page stays on the last full release. "V1.20.0" works too.
+#      If a release's tag didn't start this workflow (e.g. it was made before the workflow knew
+#      that spelling), run it by hand: Actions > Release > Run workflow, with the tag's name. It
+#      builds the tagged commit and fills in that release.
 #   3. This workflow builds every board from the tagged commit (build-firmware.yml), checks the tag
 #      matches the version every board was built with, and attaches to the release, per board:
 #        pixeldrift-<board>-v<version>-factory.bin   first install over USB (0x0), what the page uses
@@ -25,11 +28,26 @@ on:
   push:
     tags:
       - "v*"
+      - "V*"
+  # a release published on GitHub: its tag doesn't always arrive as a push (a tag renamed on the
+  # release page didn't), so the release itself starts a run too. When both arrive, the second run
+  # waits for the first and uploads the same files again.
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to build and release, e.g. v1.20.0"
+        required: true
 
 # one release run per tag at a time; a second push of the same tag waits for the first
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-${{ inputs.tag || github.event.release.tag_name || github.ref_name }}
   cancel-in-progress: false
+
+env:
+  # the tag being released: pushed, or typed in "Run workflow"
+  TAG: ${{ inputs.tag || github.event.release.tag_name || github.ref_name }}
 
 permissions:
   contents: read
@@ -40,35 +58,43 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.v.outputs.version }}
+      sha: ${{ steps.v.outputs.sha }}
     steps:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0
+          # the tagged commit (a tag push checks it out anyway; "Run workflow" runs on a branch)
+          ref: refs/tags/${{ env.TAG }}
 
       - id: v
         name: Tag matches src/main.cpp
         run: |
-          tag="${GITHUB_REF_NAME}"
+          tag="$TAG"
+          sha=$(git rev-parse HEAD)
           ver=$(awk '/#define VERSION_MAJOR/{a=$3} /#define VERSION_MINOR/{b=$3} /#define VERSION_FIX/{c=$3} END{print a"."b"."c}' src/main.cpp)
           echo "Tag $tag, src/main.cpp says $ver"
-          if ! [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+          if ! [[ "$tag" =~ ^[vV][0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
             echo "::error title=Not a version tag::$tag isn't vMAJOR.MINOR.FIX (e.g. v$ver, or v$ver-beta.1). Delete the tag and push one in that form."
             exit 1
           fi
-          base="${tag#v}"; base="${base%%-*}"
+          base="${tag#[vV]}"; base="${base%%-*}"
           if [ "$base" != "$ver" ]; then
             echo "::error title=Tag and firmware version differ::The tag says $base but src/main.cpp at this commit says $ver. Tag the commit that has the version you mean (or bump the version, merge, and tag again)."
             exit 1
           fi
-          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+          if ! git merge-base --is-ancestor "$sha" origin/main; then
             echo "::warning title=Tag isn't on main::$tag points at a commit that isn't in main's history. The release is made anyway."
           fi
+          echo "Tagged commit $sha"
           echo "version=$ver" >> "$GITHUB_OUTPUT"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
 
   build:
     name: Build
     needs: check
     uses: ./.github/workflows/build-firmware.yml
+    with:
+      ref: ${{ needs.check.outputs.sha }}
     # the called workflow's publish job asks for contents: write (it never runs for a tag, but the
     # permission still has to be on offer)
     permissions:
@@ -86,6 +112,8 @@ jobs:
       GH_REPO: ${{ github.repository }}
     steps:
       - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.check.outputs.sha }}
 
       - uses: actions/download-artifact@v5
         with:
@@ -94,7 +122,7 @@ jobs:
 
       - id: files
         name: Name the files and write the notes
-        run: python3 .github/workflows/make_release.py "$RUNNER_TEMP/artifacts" "$RUNNER_TEMP/release" "$GITHUB_REF_NAME" "$GITHUB_SHA" installer/boards.json "$GITHUB_REPOSITORY"
+        run: python3 .github/workflows/make_release.py "$RUNNER_TEMP/artifacts" "$RUNNER_TEMP/release" "$TAG" "${{ needs.check.outputs.sha }}" installer/boards.json "$GITHUB_REPOSITORY"
 
       - name: Create the release (or update its files)
         run: |
@@ -102,17 +130,17 @@ jobs:
           cd "$RUNNER_TEMP/release"
           files=(*.bin release.json SHA256SUMS.txt)
           ls -l "${files[@]}"
-          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            echo "Release $GITHUB_REF_NAME exists (made on GitHub, or a re-run): replacing its files"
-            gh release upload "$GITHUB_REF_NAME" "${files[@]}" --clobber
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG exists (made on GitHub, or a re-run): replacing its files"
+            gh release upload "$TAG" "${files[@]}" --clobber
             # a release drafted on GitHub without notes gets ours
-            if [ -z "$(gh release view "$GITHUB_REF_NAME" --json body -q .body)" ]; then
-              gh release edit "$GITHUB_REF_NAME" --notes-file notes.md
+            if [ -z "$(gh release view "$TAG" --json body -q .body)" ]; then
+              gh release edit "$TAG" --notes-file notes.md
             fi
           else
             pre=()
             [ "${{ steps.files.outputs.prerelease }}" = "true" ] && pre=(--prerelease)
-            gh release create "$GITHUB_REF_NAME" "${files[@]}" --verify-tag \
+            gh release create "$TAG" "${files[@]}" --verify-tag \
               --title "PixelDrift ${{ needs.check.outputs.version }}" \
               --notes-file notes.md --generate-notes "${pre[@]}"
           fi
@@ -125,6 +153,6 @@ jobs:
       - name: Update the install page
         if: steps.files.outputs.prerelease != 'true'
         run: |
-          gh workflow run installer-page.yml --ref main -f tag="$GITHUB_REF_NAME" \
-            && echo "Started installer-page.yml for $GITHUB_REF_NAME (Actions > Install page)" \
+          gh workflow run installer-page.yml --ref main -f tag="$TAG" \
+            && echo "Started installer-page.yml for $TAG (Actions > Install page)" \
             || echo "::warning title=Install page not updated::Couldn't start installer-page.yml. Run it by hand: Actions > Install page > Run workflow."
