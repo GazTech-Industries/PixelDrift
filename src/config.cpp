@@ -35,6 +35,7 @@ const char* const KIND_NAMES[NUM_LAMP_KINDS] = {
 };
 const char* const OUTPUT_NAMES[NUM_LED_OUTPUTS] = { "carRgb", "underglow", "carRgbw", "spectator" };
 const char* const PROTO_NAMES[NUM_RC_PROTOCOLS] = { "SBUS", "SANWA", "PWM" };
+const char* const PWM_WIRE2_NAMES[NUM_PWM_WIRE2] = { "steering", "aux1" };
 const char* const LED_DRIVER_NAMES[NUM_LED_DRIVERS] = { "PixelDrift", "FastLED" };
 const char* const AUX_FN_NAMES[NUM_AUX_FUNCTIONS] = { "none", "lights", "highBeam", "underglow", "underglowHue", "spectator" };
 const char* const UG_FX_NAMES[NUM_UG_FX] = {
@@ -113,7 +114,7 @@ void fixLedPins(Config& cfg) {
             taken[takenCount++] = pin;
             return;
         }
-        char was[16], now[16];
+        char was[24], now[24];
         pinName(pin, was, sizeof was);
         const char* why = pinProblem(cfg, pin);
         if (why == nullptr) why = "is already in use";
@@ -123,9 +124,19 @@ void fixLedPins(Config& cfg) {
         logOut->printf("[config] %s: pin %s %s, using %s\n", what, was, why, now);
     };
 
-    claim(cfg.ledPowerPin, boardPins.defaultPowerPin, "LED power");
+    if (!boardPins.hasLedPower) {
+        if (cfg.ledPowerPin != PIN_NONE) {
+            char was[24];
+            pinName(cfg.ledPowerPin, was, sizeof was);
+            logOut->printf("[config] LED power: this board has no LED power switch, so not using pin %s\n", was);
+            cfg.ledPowerPin = PIN_NONE;
+        }
+    } else {
+        claim(cfg.ledPowerPin, boardPins.defaultPowerPin, "LED power");
+    }
     for (uint8_t i = 0; i < NUM_LED_OUTPUTS; i++) {
         if (cfg.outputs[i].count == 0) continue;   // not in use, so it doesn't need a pin
+        if (cfg.outputs[i].pin == PIN_NONE) continue;   // Unassigned on the Setup page: stays off, takes no pin
         claim(cfg.outputs[i].pin, boardPins.defaultOutputPin[i], OUTPUT_NAMES[i]);
     }
 }
@@ -138,7 +149,7 @@ void configSetBoardPins(const BoardPins& pins) {
 
 void pinName(uint8_t pin, char* buf, size_t len) {
     if (pin == PIN_NONE) {
-        snprintf(buf, len, "none");
+        snprintf(buf, len, "unassigned");
         return;
     }
     for (uint8_t i = 0; i < boardPins.usableCount; i++) {
@@ -251,6 +262,11 @@ void configDescribe(JsonObject out) {
         pwm.add(boardPins.pwmInputs[i]);
         pwmNames.add(boardPins.pwmLabels ? boardPins.pwmLabels[i] : "");
     }
+    // Two-wire boards: pwmPins is throttle then the second wire, which rc.pwmWire2 sets to one of these
+    if (boardPins.pwmWire2Choice) {
+        JsonArray choices = out["pwmWire2Choices"].to<JsonArray>();
+        for (uint8_t i = 0; i < NUM_PWM_WIRE2; i++) choices.add(PWM_WIRE2_NAMES[i]);
+    }
     auto names = [&out](const char* key, const char* const* list, uint8_t count) {
         JsonArray a = out[key].to<JsonArray>();
         for (uint8_t i = 0; i < count; i++) a.add(list[i]);
@@ -262,6 +278,15 @@ void configDescribe(JsonObject out) {
     names("orders", COLOUR_ORDER_NAMES, NUM_COLOUR_ORDERS);
     // The board's own RGB LED, if it has one (left out if not)
     if (boardPins.onboardLedPin != PIN_NONE) out["onboardLedPin"] = boardPins.onboardLedPin;
+    // The battery voltage divider, on boards that measure the battery (left out if not)
+    if (boardPins.batterySensePin != PIN_NONE) {
+        out["batterySensePin"] = boardPins.batterySensePin;
+        out["batteryCellsMax"] = BATTERY_CELLS_MAX;
+        out["batteryCutoffMinMv"] = BATTERY_CUTOFF_MIN_MV;
+        out["batteryCutoffMaxMv"] = BATTERY_CUTOFF_MAX_MV;
+    }
+    // false on a board with no LED power switch: the page hides the switch's pin
+    out["ledPower"] = boardPins.hasLedPower;
     names("protocols", PROTO_NAMES, NUM_RC_PROTOCOLS);
     // One driver per build: PixelDrift's own on the ESP32-S3, FastLED's elsewhere (main.cpp LED_DRIVER)
     names("ledDrivers", LED_DRIVER_NAMES + (ledRmtAvailable() ? LED_DRIVER_PIXELDRIFT : LED_DRIVER_FASTLED), 1);
@@ -363,6 +388,7 @@ void configToJson(const Config& cfg, JsonDocument& doc) {
         pair.add(cfg.rc.pwmLow[i]);
         pair.add(cfg.rc.pwmHigh[i]);
     }
+    rc["pwmWire2"] = PWM_WIRE2_NAMES[cfg.rc.pwmWire2 < NUM_PWM_WIRE2 ? cfg.rc.pwmWire2 : PWM_WIRE2_STEERING];
     JsonObject db = rc["deadband"].to<JsonObject>();
     db["throttle"] = cfg.rc.throttleDeadband;
     db["steering"] = cfg.rc.steeringDeadband;
@@ -396,6 +422,12 @@ void configToJson(const Config& cfg, JsonDocument& doc) {
     pw["limitMa"]  = cfg.power.limitMa;
     pw["boardMa"]  = cfg.power.boardMa;
     pw["carFirst"] = cfg.power.carFirst;
+
+    JsonObject bt = doc["battery"].to<JsonObject>();
+    bt["cutoff"]       = cfg.battery.cutoff;
+    bt["cells"]        = cfg.battery.cells;
+    bt["cellCutoffMv"] = cfg.battery.cellCutoffMv;
+    bt["cal"]          = cfg.battery.cal;
 
     doc["statusLed"]["brightness"] = cfg.statusLed.brightness;
 
@@ -488,6 +520,7 @@ void configFromJson(Config& cfg, JsonVariantConst root) {
         readNum(pwmCal[i][0], cfg.rc.pwmLow[i]);
         readNum(pwmCal[i][1], cfg.rc.pwmHigh[i]);
     }
+    cfg.rc.pwmWire2 = lookup(PWM_WIRE2_NAMES, NUM_PWM_WIRE2, rc["pwmWire2"], cfg.rc.pwmWire2);   // missing: unchanged
     readNum(rc["deadband"]["throttle"], cfg.rc.throttleDeadband);
     readNum(rc["deadband"]["steering"], cfg.rc.steeringDeadband);
     JsonArrayConst rev = rc["reverse"];   // missing (older configs and profiles): nothing reversed
@@ -534,6 +567,12 @@ void configFromJson(Config& cfg, JsonVariantConst root) {
     readNum(pw["limitMa"], cfg.power.limitMa);
     readNum(pw["boardMa"], cfg.power.boardMa);
     readNum(pw["carFirst"], cfg.power.carFirst);
+
+    JsonObjectConst bt = root["battery"];
+    readNum(bt["cutoff"], cfg.battery.cutoff);
+    readNum(bt["cells"], cfg.battery.cells);
+    readNum(bt["cellCutoffMv"], cfg.battery.cellCutoffMv);
+    readNum(bt["cal"], cfg.battery.cal);
 
     readNum(root["statusLed"]["brightness"], cfg.statusLed.brightness);
 
@@ -624,6 +663,7 @@ void configValidate(Config& cfg) {
             hi = RC_PWM_DEFAULT_HIGH;
         }
     }
+    if (cfg.rc.pwmWire2 >= NUM_PWM_WIRE2) cfg.rc.pwmWire2 = PWM_WIRE2_STEERING;
     cfg.rc.throttleDeadband = clampTo<uint8_t>(cfg.rc.throttleDeadband, 0, RC_DEADBAND_MAX);
     cfg.rc.steeringDeadband = clampTo<uint8_t>(cfg.rc.steeringDeadband, 0, RC_DEADBAND_MAX);
     for (uint8_t i = 0; i < NUM_AUX; i++) {
@@ -656,6 +696,9 @@ void configValidate(Config& cfg) {
     cfg.wifi.apWindowS = clampTo<uint16_t>(cfg.wifi.apWindowS, 10, 600);
     cfg.power.limitMa = clampTo<uint16_t>(cfg.power.limitMa, 0, POWER_LIMIT_MAX_MA);
     cfg.power.boardMa = clampTo<uint16_t>(cfg.power.boardMa, 0, POWER_BOARD_MAX_MA);
+    if (cfg.battery.cells != 0) cfg.battery.cells = clampTo<uint8_t>(cfg.battery.cells, BATTERY_CELLS_MIN, BATTERY_CELLS_MAX);
+    cfg.battery.cellCutoffMv = clampTo<uint16_t>(cfg.battery.cellCutoffMv, BATTERY_CUTOFF_MIN_MV, BATTERY_CUTOFF_MAX_MV);
+    cfg.battery.cal = clampTo<uint16_t>(cfg.battery.cal, BATTERY_CAL_MIN, BATTERY_CAL_MAX);
     cfg.statusLed.brightness = clampTo<uint8_t>(cfg.statusLed.brightness, STATUS_BRIGHTNESS_MIN, 255);
     if (cfg.onboardLed.order >= NUM_COLOUR_ORDERS) cfg.onboardLed.order = ORDER_RGB;
     // The build has one LED driver (main.cpp LED_DRIVER): an older "FastLED" choice on an S3 becomes
@@ -757,9 +800,13 @@ void configPrintSummary(Print& out) {
                config.schema, config.lampCount,
                config.outputs[OUT_UNDERGLOW].count, config.outputs[OUT_CAR_RGBW].count,
                config.outputs[OUT_SPECTATOR].count);
-    char pin[16];
-    pinName(config.ledPowerPin, pin, sizeof pin);
-    out.printf("[config] LED power switch on %s\n", pin);
+    char pin[24];
+    if (boardPins.hasLedPower) {
+        pinName(config.ledPowerPin, pin, sizeof pin);
+        out.printf("[config] LED power switch on %s\n", pin);
+    } else {
+        out.println("[config] No LED power switch on this board");
+    }
     for (uint8_t i = 0; i < NUM_LED_OUTPUTS; i++) {
         const LedOutput& o = config.outputs[i];
         if (o.count == 0) continue;
@@ -778,8 +825,19 @@ void configPrintSummary(Print& out) {
         out.printf("[config] Board's RGB LED (GPIO%u): %s, %s\n", boardPins.onboardLedPin,
                    config.onboardLed.status ? "shows the status LED" : "off", COLOUR_ORDER_NAMES[config.onboardLed.order]);
     }
+    if (boardPins.batterySensePin != PIN_NONE) {
+        char cells[8];
+        if (config.battery.cells == 0) strlcpy(cells, "auto", sizeof cells);
+        else snprintf(cells, sizeof cells, "%uS", config.battery.cells);
+        out.printf("[config] Battery on GPIO%u: %s cells, cut-off %s at %u mV a cell, correction %+.2f%%\n",
+                   boardPins.batterySensePin, cells, config.battery.cutoff ? "on" : "OFF", config.battery.cellCutoffMv,
+                   (config.battery.cal - int(BATTERY_CAL_ONE)) / 100.0f);
+    }
     out.printf("[config] RC %s, %u channels, deadband throttle %u%% steering %u%%\n", PROTO_NAMES[config.rc.protocol],
                config.rc.channels, config.rc.throttleDeadband, config.rc.steeringDeadband);
+    if (boardPins.pwmWire2Choice) {
+        out.printf("[config] PWM second wire: %s\n", PWM_WIRE2_NAMES[config.rc.pwmWire2]);
+    }
     bool anyReversed = false;
     for (uint8_t ch = 0; ch < MAX_RC_CHANNELS; ch++) {
         if (!config.rc.reverse[ch]) continue;
@@ -936,6 +994,7 @@ const char* profileSave(const Config& cfg, const char* rawName) {
     settings.remove("wifi");      // stays with the board
     settings.remove("page");      // so does how the page looks
     settings.remove("power");     // and the power limit (it's the power supply's)
+    settings.remove("battery");   // and the battery monitor (its calibration is the board's)
     settings.remove("ledDriver"); // and the LED driver (it's about the board)
     settings.remove("onboardLed");// and the board's own RGB LED
     settings.remove("profile");
@@ -979,6 +1038,7 @@ const char* profileLoad(const char* rawName, Config& cfg) {
     const WifiConfig wifi = cfg.wifi;   // stays with the board
     const PageConfig page = cfg.page;   // so does how the page looks
     const PowerConfig power = cfg.power;   // and the power limit
+    const BatteryConfig battery = cfg.battery;   // and the battery monitor
     const uint8_t ledDriver = cfg.ledDriver;   // and the LED driver
     const OnboardLedConfig onboardLed = cfg.onboardLed;   // and the board's own RGB LED
     configBuildDefaults(cfg);           // anything the profile leaves out gets its factory default
@@ -986,6 +1046,7 @@ const char* profileLoad(const char* rawName, Config& cfg) {
     cfg.wifi = wifi;
     cfg.page = page;
     cfg.power = power;
+    cfg.battery = battery;
     cfg.ledDriver = ledDriver;
     cfg.onboardLed = onboardLed;
     readStr(doc["name"], cfg.profile, sizeof(cfg.profile));

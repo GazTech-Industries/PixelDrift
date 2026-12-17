@@ -9,8 +9,8 @@
 //   MAJOR a breaking change, e.g. old config.json or profiles no longer load (MINOR and FIX go to 0)
 // The build date comes from tools/build_date.py at build time.
 #define VERSION_MAJOR 1
-#define VERSION_MINOR 13
-#define VERSION_FIX 8
+#define VERSION_MINOR 19
+#define VERSION_FIX 0
 
 #include <Arduino.h>
 #define FASTLED_INTERNAL //Supress FastLED pragma warning
@@ -19,6 +19,7 @@
 #include "web.h"      // Wi-Fi access point and the settings page
 #include "ota.h"      // firmware updates over Wi-Fi
 #include "led_rmt.h"  // PixelDrift's own RMT LED driver (ESP32-S3)
+#include "battery.h"  // battery monitor and low-voltage cutoff (BATT_VOLTAGE_LVC)
 
 // #define DEBUG_PRINT
 
@@ -35,6 +36,8 @@ extern const char BUILD_DATE[];  // "DD.MM.YYYY", src/build_date.cpp
     #define FIRMWARE_BOARD "xiao_esp32c3"
 #elif defined (BOARD_ESP32_S3_SUPER_MINI)
     #define FIRMWARE_BOARD "esp32s3_supermini"
+#elif defined (BOARD_PIXELDRIVT_REV_1_0)
+    #define FIRMWARE_BOARD "pixeldrift_rev-1_0"
 #else
     #define FIRMWARE_BOARD "unknown"
 #endif
@@ -53,6 +56,9 @@ extern const char FIRMWARE_TAG[] = "PDFW1:" FIRMWARE_BOARD ";" FIRMWARE_VERSION 
     #elif defined (BOARD_ESP32_S3_SUPER_MINI)
         HWCDC & Terminal = Serial; 
         HardwareSerial & RX_BUS   = Serial0; 
+    #elif defined (BOARD_PIXELDRIVT_REV_1_0)
+        HWCDC & Terminal = Serial; 
+        HardwareSerial & RX_BUS   = Serial0;         
     #endif
 #endif
 
@@ -188,8 +194,8 @@ is never set and can light up or flicker with stray data, often copying the last
 // How many lamps, counting from the top of CAR_LAMPS, are on the RGBW output (RGBW_LED_PIN).
 // The rest are on the RGB output (RGB_LED_PIN).
 
-#define _SET_NUM_OF_RGBW 0
-const uint16_t NUM_OF_RGBW = _SET_NUM_OF_RGBW;
+#define SET_NUM_OF_RGBW 0
+const uint16_t NUM_OF_RGBW = SET_NUM_OF_RGBW;
 
 //                    name               type           Running             Function            Dark
 #define CAR_LAMPS(LAMP) \
@@ -302,6 +308,27 @@ PixelDrift LED driver. Factory defaults, changed on the Setup page (LED outputs 
 #define ONBOARD_LED_STATUS true
 #define ONBOARD_LED_ORDER pixeldrift::ORDER_RGB
 
+/*
+Battery low-voltage cutoff (BATT_VOLTAGE_LVC). The PixelDrift carrier board measures the battery on GPIO9
+through a 100k / 15k divider. With BATT_VOLTAGE_LVC defined, the firmware reads it, shows it on the Status
+page, works out the cells (2S..4S) when the battery is connected, and once the pack stays under
+BATT_CELL_CUTOFF_MV a cell for 10 s (short dips under load don't count) turns the lights off and puts the
+ESP32 into deep sleep. Only switching off and on again (or the reset button) wakes it. Under ~4.5 V it counts
+as no battery (USB power) and nothing is cut off. See battery.h for how the ADC readings are filtered.
+  BATT_CELLS          - 0 works the cells out from the voltage; 2..4 fixes them (a flat 4S can read as a full 3S)
+  BATT_CELL_CUTOFF_MV - the cutoff per cell, 3000..3800 mV
+  BATT_CUTOFF_ON      - false only shows the voltage
+These are factory defaults, changed on the Setup page, which can also correct the reading against a meter.
+Note: the board has no LED power switch, so the strips' idle current (~1 mA an LED) and the BEC still draw from
+the battery while the ESP32 sleeps. Unplug the battery soon after a cutoff.
+*/
+#if defined (BOARD_PIXELDRIVT_REV_1_0)
+    #define BATT_VOLTAGE_LVC
+#endif
+#define BATT_CELLS 0
+#define BATT_CELL_CUTOFF_MV 3400
+#define BATT_CUTOFF_ON true
+
 /* #### Pick ONE receiver type: the default for a new config.json #### */
 /*
 SBUS, Sanwa and PWM receivers are all built in. config.json picks the one in use at boot, and the
@@ -311,10 +338,14 @@ A PWM receiver has up to 4 wires: CH1 steering on GPIO 6, CH2 throttle on GPIO 5
 GPIO 7 and CH4 Aux 2 on the RX pin (GPIO44) (on the SuperMini; see RC_INPUT_PINS for the others).
 GPIO 5, 6 and 7 can't drive LEDs while config.json picks a PWM receiver. Aux 1 and Aux 2 do the
 AUX1 / AUX2 jobs below, set on the RC screen like SBUS.
+The PixelDrift PCB has two PWM wires: throttle on RX (GPIO44), always, and a second wire (GPIO1) that
+the RC screen sets to steering or Aux 1 (config.json rc.pwmWire2; PWM_WIRE2 below is the default).
 */
 // #define RC_PWM
 #define SBUS
 // #define SANWA
+// Two-wire boards (PixelDrift PCB): the second PWM wire's factory default, PWM_WIRE2_STEERING or PWM_WIRE2_AUX1
+#define PWM_WIRE2 pixeldrift::PWM_WIRE2_STEERING
 
 /* #### Pick the default number of RC channels (3-8) #### 
 Minimum 3 channels are required for steering, throttle, and gyro. 
@@ -484,32 +515,75 @@ uint16_t specLedCount = 0;
         const uint8_t RGBW_LED_PIN = D2;
         const uint8_t LEDPWRPIN = D3;  
         const uint8_t SPEC_LED_PIN = D9;   // D4 / D5 / D8 / D7 are the PWM receiver inputs
-    #elif defined (BOARD_SEEED_XIAO_ESP32C3)
+        constexpr uint8_t THROTTLE_RC_PIN = 5;
+        constexpr uint8_t STEERING_RC_PIN = 6;
+        constexpr uint8_t AUX1_RC_PIN     = 7;
+        constexpr uint8_t AUX2_RC_PIN = 44;
+        #elif defined (BOARD_SEEED_XIAO_ESP32C3)
         const uint8_t RGB_LED_PIN = 0; 
         const uint8_t UG_LED_PIN = 1; 
         const uint8_t RGBW_LED_PIN = 2;
         const uint8_t LEDPWRPIN = 3;
         const uint8_t SPEC_LED_PIN = 4;
+        constexpr uint8_t THROTTLE_RC_PIN = 5;
+        constexpr uint8_t STEERING_RC_PIN = 6;
+        constexpr uint8_t AUX1_RC_PIN     = 7;
+        constexpr uint8_t AUX2_RC_PIN     = 10;   // GPIO20 / 21 are the C3's terminal, so Aux 2 is on D10
     #elif defined (BOARD_ESP32_S3_SUPER_MINI)
         const uint8_t RGB_LED_PIN = 1; 
         const uint8_t UG_LED_PIN = 2; 
         const uint8_t RGBW_LED_PIN = 3;
         const uint8_t LEDPWRPIN = 4;
         const uint8_t SPEC_LED_PIN = 8;
+        constexpr uint8_t THROTTLE_RC_PIN = 5;
+        constexpr uint8_t STEERING_RC_PIN = 6;
+        constexpr uint8_t AUX1_RC_PIN     = 7;
+        constexpr uint8_t AUX2_RC_PIN = 44;
+    #elif defined (BOARD_PIXELDRIVT_REV_1_0)
+        // PixelDrift carrier rev 1.0: each LED output goes through the 5 V buffer to a J17 pin
+        // (see BOARD_LED_PINS below). The board has no LED power switch: the LEDs are always on 5 V.
+        const uint8_t LEDPWRPIN = pixeldrift::PIN_NONE;
+        const uint8_t RGB_LED_PIN = 2;    // J17 pin 3
+        const uint8_t UG_LED_PIN = 5;     // J17 pin 8
+        const uint8_t RGBW_LED_PIN = 3;   // J17 pin 4
+        const uint8_t SPEC_LED_PIN = 4; 
+        // Two PWM wires: throttle on RX, always, and a second wire that config.json's rc.pwmWire2
+        // makes steering or Aux 1 (see RC_INPUT_PINS)
+        #define PWM_TWO_WIRES
+        constexpr uint8_t THROTTLE_RC_PIN = 44;
+        constexpr uint8_t SECOND_RC_PIN   = 1;    // PWM2 on the relay v2 board (GPIO6 is not connected)
     #endif    
 #endif
 
 // The board's own RGB LED (a WS2812), for the status LED. PIN_NONE where the board has none.
 #if defined (BOARD_ESP32_S3_SUPER_MINI)
     constexpr uint8_t ONBOARD_RGB_PIN = 48;
+#elif defined (BOARD_PIXELDRIVT_REV_1_0)
+    constexpr uint8_t ONBOARD_RGB_PIN = 48;
 #else
     constexpr uint8_t ONBOARD_RGB_PIN = pixeldrift::PIN_NONE;   // the XIAOs have no RGB LED
+#endif
+
+// The battery voltage divider (see "Battery low-voltage cutoff" in the config area): an ADC1 pin, so
+// it reads with Wi-Fi on, and the divider's resistors (battery to pin, pin to ground)
+#if defined (BATT_VOLTAGE_LVC)
+    #if defined (BOARD_PIXELDRIVT_REV_1_0)
+        constexpr uint8_t  BATT_SENSE_PIN = 9;             // BAT_SENSE: R5 100k from VBAT, R6 15k and C5 100 nF to GND
+        constexpr uint32_t BATT_DIVIDER_TOP_OHM = 100000;
+        constexpr uint32_t BATT_DIVIDER_BOTTOM_OHM = 15000;
+    #else
+        #error "BATT_VOLTAGE_LVC needs BATT_SENSE_PIN and the divider for this board"
+    #endif
+    constexpr uint8_t BATTERY_SENSE_PIN = BATT_SENSE_PIN;
+#else
+    constexpr uint8_t BATTERY_SENSE_PIN = pixeldrift::PIN_NONE;
 #endif
 
 // The pins above are the factory defaults. config.json can move each LED output and the LED
 // power switch to any pin in the board's list below, as X(GPIO number, name printed on the board).
 // The name is "" where the board is labelled with GPIO numbers. The receiver's serial pins
-// aren't listed, and the PWM receiver inputs are taken out at boot.
+// aren't listed, and the PWM receiver inputs are taken out at boot. LEDPWRPIN is PIN_NONE on a
+// board with no LED power switch: the page then hides the switch and config.json can't set one.
 #if defined(ESP32)
     #if defined (BOARD_SEEED_XIAO_ESP32S3)
         // D6 / D7 (GPIO43 / 44) are the receiver's serial port
@@ -522,6 +596,10 @@ uint16_t specLedCount = 0;
         // TX / RX (GPIO43 / 44) are the receiver's serial port, GPIO48 is the on-board RGB LED
         #define BOARD_LED_PINS(X) X(1, "") X(2, "") X(3, "") X(4, "") X(5, "") X(6, "") X(7, "") \
                                   X(8, "") X(9, "") X(10, "") X(11, "") X(12, "") X(13, "")
+    #elif defined (BOARD_PIXELDRIVT_REV_1_0)
+        // Only GPIO2 to 5 reach the LED socket (J17), through the 5 V buffer, so an output can be
+        // swapped onto another J17 data pin but nowhere else. Named after the J17 pin on the page.
+        #define BOARD_LED_PINS(X) X(2, "J17 pin 3") X(3, "J17 pin 4") X(4, "J17 pin 5") X(5, "J17 pin 8")
     #endif
 #endif
 #if !defined(BOARD_LED_PINS)
@@ -531,13 +609,17 @@ uint16_t specLedCount = 0;
 #define X_IS_LED_PIN(gpio, label) || pin == (gpio)
 constexpr bool boardHasLedPin(uint8_t pin){ return false BOARD_LED_PINS(X_IS_LED_PIN); }
 #undef X_IS_LED_PIN
+// The board has an LED power switch unless LEDPWRPIN is PIN_NONE
+constexpr bool BOARD_HAS_LED_POWER = LEDPWRPIN != pixeldrift::PIN_NONE;
 static_assert(boardHasLedPin(RGB_LED_PIN) && boardHasLedPin(UG_LED_PIN) &&
-              boardHasLedPin(RGBW_LED_PIN) && boardHasLedPin(LEDPWRPIN) && boardHasLedPin(SPEC_LED_PIN),
+              boardHasLedPin(RGBW_LED_PIN) && boardHasLedPin(SPEC_LED_PIN) &&
+              (!BOARD_HAS_LED_POWER || boardHasLedPin(LEDPWRPIN)),
               "The default LED pins must be in the board's BOARD_LED_PINS list");
-
 // LED power switch pin. Held low on the build default pin from power-up, then moved to
-// config.json's pin once that has loaded (in setup()). PIN_NONE = no usable pin.
+// config.json's pin once that has loaded (in setup()). PIN_NONE = no usable pin, or a board
+// with no switch (LEDpwr() then does nothing).
 uint8_t ledPowerPin = LEDPWRPIN;
+
 // True while the settings page is showing something on the LEDs (flashing a lamp to find it,
 // or previewing a colour): the LED power stays on meanwhile
 bool pageShowingLeds = false;
@@ -548,29 +630,38 @@ bool pageShowingLeds = false;
 // receiver is PWM. GPIO 5..7 are in the board's LED pin list, and configValidate() keeps LEDs off them
 // only while config.json picks a PWM receiver. Aux 1 and Aux 2 are optional: an input with no pulses
 // doesn't count as a switch (see pwmAuxLive).
-constexpr uint8_t THROTTLE_RC_PIN = 5;
-constexpr uint8_t STEERING_RC_PIN = 6;
-constexpr uint8_t AUX1_RC_PIN     = 7;
-#if defined (BOARD_SEEED_XIAO_ESP32C3)
-    // GPIO20 / 21 are the C3's terminal here, so Aux 2 is on D10
-    constexpr uint8_t AUX2_RC_PIN = 10;
+// Boards with PWM_TWO_WIRES (the PixelDrift PCB) have only throttle and a second wire, which
+// config.json's rc.pwmWire2 assigns to steering or Aux 1 (live, no reboot); see pwmWireOf().
+// The pins are in the decoder's input order.
+#if defined (PWM_TWO_WIRES)
+    static const uint8_t RC_INPUT_PINS[] = { THROTTLE_RC_PIN, SECOND_RC_PIN };
 #else
-    constexpr uint8_t AUX2_RC_PIN = 44;
+    // In the order of rc.pwmCal (PwmInput in the RC code): throttle, steering, aux 1, aux 2
+    static const uint8_t RC_INPUT_PINS[] = { THROTTLE_RC_PIN, STEERING_RC_PIN, AUX1_RC_PIN, AUX2_RC_PIN };
 #endif
-// In the order of rc.pwmCal (PwmInput in the RC code): throttle, steering, aux 1, aux 2
-static const uint8_t RC_INPUT_PINS[] = { THROTTLE_RC_PIN, STEERING_RC_PIN, AUX1_RC_PIN, AUX2_RC_PIN };
+
 #if defined (BOARD_SEEED_XIAO_ESP32S3)
     static const char* const RC_INPUT_PIN_LABELS[] = { "D4 (GPIO5)", "D5 (GPIO6)", "D8 (GPIO7)", "D7 / RX (GPIO44)" };
 #elif defined (BOARD_SEEED_XIAO_ESP32C3)
     static const char* const RC_INPUT_PIN_LABELS[] = { "D3 (GPIO5)", "D4 (GPIO6)", "D5 (GPIO7)", "D10 (GPIO10)" };
-#else
+#elif defined (BOARD_ESP32_S3_SUPER_MINI)
     static const char* const RC_INPUT_PIN_LABELS[] = { "GPIO5", "GPIO6", "GPIO7", "RX (GPIO44)" };
+#elif defined (BOARD_PIXELDRIVT_REV_1_0)    
+    static const char* const RC_INPUT_PIN_LABELS[] = { "PWM1 / RX (GPIO44)", "PWM2 (GPIO1)" };
+#else
+    #error "No RC input pin labels for this board"
 #endif
-static_assert(sizeof(RC_INPUT_PINS) == pixeldrift::RC_PWM_INPUTS &&
-              sizeof(RC_INPUT_PIN_LABELS) / sizeof(RC_INPUT_PIN_LABELS[0]) == pixeldrift::RC_PWM_INPUTS,
-              "One pin and one name per PWM input");
-static_assert(boardHasLedPin(THROTTLE_RC_PIN) && boardHasLedPin(STEERING_RC_PIN) && boardHasLedPin(AUX1_RC_PIN),
-              "The PWM receiver's throttle, steering and Aux 1 inputs must be in the board's BOARD_LED_PINS list");
+#if defined (PWM_TWO_WIRES)
+    // The PCB's PWM pins are wired to the receiver socket only, so they aren't LED pins
+    static_assert(sizeof(RC_INPUT_PINS) == 2 && sizeof(RC_INPUT_PIN_LABELS) / sizeof(RC_INPUT_PIN_LABELS[0]) == 2,
+                  "A two-wire board has two PWM inputs: throttle, then the second wire");
+#else
+    static_assert(sizeof(RC_INPUT_PINS) == pixeldrift::RC_PWM_INPUTS &&
+                  sizeof(RC_INPUT_PIN_LABELS) / sizeof(RC_INPUT_PIN_LABELS[0]) == pixeldrift::RC_PWM_INPUTS,
+                  "One pin and one name per PWM input");
+    static_assert(boardHasLedPin(THROTTLE_RC_PIN) && boardHasLedPin(STEERING_RC_PIN) && boardHasLedPin(AUX1_RC_PIN),
+                  "The PWM receiver's throttle, steering and Aux 1 inputs must be in the board's BOARD_LED_PINS list");
+#endif
 
 // Channel layout. A serial receiver sends CH1..CH8 in this order. A PWM receiver has steering and
 // throttle, then its CH3 and CH4 inputs work as AUX1 and AUX2 (it has no gyro channel).
@@ -599,7 +690,11 @@ bool rcIsSerial(){
 }
 // How many aux channels (AUX1..AUX5) the receiver has. What each one does comes from config.json.
 // A PWM receiver has two (its CH3 and CH4), each used only while pulses arrive on it (pwmAuxLive).
+// On a two-wire board it has AUX1 only while the second wire is set to Aux 1 (rc.pwmWire2).
 uint8_t rcNumAux(){
+    #if defined (PWM_TWO_WIRES)
+        if (!rcIsSerial()) return pixeldrift::config.rc.pwmWire2 == pixeldrift::PWM_WIRE2_AUX1 ? 1 : 0;
+    #endif
     if (!rcIsSerial()) return pixeldrift::RC_PWM_AUX;
     return rcChannels > RC_FIRST_AUX_CH ? rcChannels - RC_FIRST_AUX_CH : 0;
 }
@@ -1214,9 +1309,24 @@ struct PwmChannel {
 };
 PwmChannel pwmCh[NUM_PWM_INPUTS];
 gti::PwmRx Pwm_rx;
+constexpr uint8_t NUM_PWM_WIRES = sizeof(RC_INPUT_PINS);   // decoder inputs: 4, or 2 on a two-wire board
+
+// Which wire (decoder input, index into RC_INPUT_PINS) feeds PWM input i, or NO_PWM_WIRE if none does.
+// A two-wire board has throttle on wire 0 and steering or Aux 1 on wire 1 (config.json rc.pwmWire2);
+// its other inputs never get a pulse, so they read as unplugged.
+constexpr uint8_t NO_PWM_WIRE = 0xFF;
+uint8_t pwmWireOf(uint8_t i){
+    #if defined (PWM_TWO_WIRES)
+        if (i == PWM_THROTTLE) return 0;
+        const uint8_t second = pixeldrift::config.rc.pwmWire2 == pixeldrift::PWM_WIRE2_AUX1 ? PWM_AUX1 : PWM_STEERING;
+        return i == second ? 1 : NO_PWM_WIRE;
+    #else
+        return i;
+    #endif
+}
 
 void PwmRC_init(){
-    Pwm_rx.Begin(RC_INPUT_PINS, NUM_PWM_INPUTS);
+    Pwm_rx.Begin(RC_INPUT_PINS, NUM_PWM_WIRES);
     // Pull-down only: the RX pin (Aux 2) comes out of reset with its pull-up on, and with both an
     // unplugged wire would float half way and could read as pulses
     for (uint8_t pin : RC_INPUT_PINS){
@@ -1234,8 +1344,10 @@ static uint16_t median3(uint16_t a, uint16_t b, uint16_t c){
 
 // Takes in a new pulse on input i, if one has come since the last call. Returns whether one did.
 bool PwmRC_update(uint8_t i){
+    const uint8_t wire = pwmWireOf(i);
+    if (wire == NO_PWM_WIRE) return false;
     PwmChannel& c = pwmCh[i];
-    const gti::PwmData r = Pwm_rx.data(i);
+    const gti::PwmData r = Pwm_rx.data(wire);
     if (r.count == c.lastCount){
         return false;
     }
@@ -1706,7 +1818,27 @@ void updateSerialRcValues(){
         printcounter++;
 }
 
+// Two-wire boards: when the RC page moves the second wire between steering and Aux 1, both start
+// afresh, so the one it left reads as unplugged (steering straight, Aux 1 not a switch) and the one
+// it joined learns its neutral again from its first pulses, as at power-up.
+void PwmRC_checkWire2Changed(){
+    #if defined (PWM_TWO_WIRES)
+        static uint8_t last = pixeldrift::config.rc.pwmWire2;
+        if (pixeldrift::config.rc.pwmWire2 == last) return;
+        last = pixeldrift::config.rc.pwmWire2;
+        pwmCh[PWM_STEERING] = PwmChannel();
+        pwmCh[PWM_AUX1]     = PwmChannel();
+        // Skip pulses already counted on the wire, so the first one read is a new one
+        pwmCh[last == pixeldrift::PWM_WIRE2_AUX1 ? PWM_AUX1 : PWM_STEERING].lastCount = Pwm_rx.data(1).count;
+        pwmAuxLive[0] = false;
+        steeringAngle = 0;
+        Terminal.printf("PWM second wire (%s) is now %s\n", RC_INPUT_PIN_LABELS[1],
+                        last == pixeldrift::PWM_WIRE2_AUX1 ? "Aux 1" : "steering");
+    #endif
+}
+
 void updatePwmRcValues(){
+    PwmRC_checkWire2Changed();
     const bool newThrottle = PwmRC_update(PWM_THROTTLE);
     const bool newSteering = PwmRC_update(PWM_STEERING);
     for (uint8_t i = PWM_AUX1; i <= PWM_AUX2; i++) PwmRC_update(i);
@@ -2484,6 +2616,7 @@ void pixeldrift::configBuildDefaults(pixeldrift::Config& cfg){
         cfg.rc.pwmLow[i]  = pixeldrift::RC_PWM_DEFAULT_LOW;    // learned on the RC page
         cfg.rc.pwmHigh[i] = pixeldrift::RC_PWM_DEFAULT_HIGH;
     }
+    cfg.rc.pwmWire2 = PWM_WIRE2;   // only used on two-wire boards; changed on the RC page
     cfg.rc.aux[0] = {AUX_FN_LIGHTS,    AUX1NUM_POSITIONS};
     cfg.rc.aux[1] = {AUX_FN_HIGH_BEAM, AUX2NUM_POSITIONS};
     cfg.rc.aux[2] = {AUX_FN_UNDERGLOW, AUX3NUM_POSITIONS};
@@ -2517,6 +2650,12 @@ void pixeldrift::configBuildDefaults(pixeldrift::Config& cfg){
     cfg.onboardLed.status = ONBOARD_LED_STATUS;
     cfg.onboardLed.order = ONBOARD_LED_ORDER;
 
+    // Battery monitor (see "Battery low-voltage cutoff" in the config area; only used with BATT_VOLTAGE_LVC)
+    cfg.battery.cutoff = BATT_CUTOFF_ON;
+    cfg.battery.cells = BATT_CELLS;
+    cfg.battery.cellCutoffMv = BATT_CELL_CUTOFF_MV;
+    cfg.battery.cal = pixeldrift::BATTERY_CAL_ONE;
+
     // LED driver (see "LED driver" in the config area)
     cfg.ledDriver = LED_DRIVER;
 }
@@ -2538,12 +2677,17 @@ static pixeldrift::BoardPins boardLedPins(){
     b.pwmInputs = RC_INPUT_PINS;   // only taken while config.json picks a PWM receiver
     b.pwmLabels = RC_INPUT_PIN_LABELS;
     b.pwmInputCount = sizeof(RC_INPUT_PINS);
+    #if defined (PWM_TWO_WIRES)
+        b.pwmWire2Choice = true;   // throttle, then the wire rc.pwmWire2 assigns
+    #endif
     b.defaultPowerPin = LEDPWRPIN;
+    b.hasLedPower = BOARD_HAS_LED_POWER;
     b.defaultOutputPin[pixeldrift::OUT_CAR_RGB]   = RGB_LED_PIN;
     b.defaultOutputPin[pixeldrift::OUT_UNDERGLOW] = UG_LED_PIN;
     b.defaultOutputPin[pixeldrift::OUT_CAR_RGBW]  = RGBW_LED_PIN;
     b.defaultOutputPin[pixeldrift::OUT_SPECTATOR] = SPEC_LED_PIN;
     b.onboardLedPin = ONBOARD_RGB_PIN;
+    b.batterySensePin = BATTERY_SENSE_PIN;
     return b;
 }
 
@@ -2680,6 +2824,12 @@ static void addLedOutput(uint8_t id, CRGB* leds, uint16_t count, bool rgbw){
         return;
     }
     const pixeldrift::LedOutput& out = pixeldrift::config.outputs[id];
+    if (out.pin == pixeldrift::PIN_NONE){
+        // "Unassigned" on the Setup page: nothing is sent and no pin is touched. The lamps on it
+        // are still worked out (they just don't show), and the power limit leaves it out.
+        Terminal.printf("[leds] %s is unassigned (no pin), so it stays off\n", pixeldrift::ledOutputName(id));
+        return;
+    }
     CLEDController* controller = nullptr;
     if (out.pin != pixeldrift::PIN_NONE && ledDriverInUse == pixeldrift::LED_DRIVER_PIXELDRIFT){
         // Never FastLED's driver alongside: both would use the RMT
@@ -3102,6 +3252,8 @@ void webStatus(JsonObject out){
         out["board"] = "XIAO ESP32C3";
     #elif defined (BOARD_ESP32_S3_SUPER_MINI)
         out["board"] = "ESP32-S3 SuperMini";
+    #elif defined (BOARD_PIXELDRIVT_REV_1_0)
+        out["board"] = "PixelDrift Rev-1.0";
     #endif
     #if defined(CONFIG_FROM_SOURCE)
         out["configFromSource"] = true;  // config.json is rebuilt from main.cpp at every boot
@@ -3136,6 +3288,11 @@ void webStatus(JsonObject out){
     for (uint8_t i = 0; i < pixeldrift::NUM_LED_OUTPUTS; i++){
         parts[pixeldrift::ledOutputName(i)] = powerNow.outputMa[i];
     }
+
+    // The battery (BATT_VOLTAGE_LVC builds): its voltage, cells, cutoff and state (see battery.h)
+    #if defined (BATT_VOLTAGE_LVC)
+        pixeldrift::batteryStatus(out["battery"].to<JsonObject>());
+    #endif
 
     // What the status LED is showing (see StatusLedState), if there's one on the strip or on the board's RGB LED
     if (statusLedShown()){
@@ -3230,10 +3387,63 @@ void webStatus(JsonObject out){
 
 }
 
+// ---- Low-battery cutoff (BATT_VOLTAGE_LVC) ----
+#if defined (BATT_VOLTAGE_LVC)
+// Sends one colour to the board's RGB LED straight away (sendOnboardLed() waits between changes)
+static void onboardLedNow(CRGB c){
+    if (onboardLedStrip < 0){
+        return;
+    }
+    CRGB ordered;
+    copyInColourOrder(&c, &ordered, 1, pixeldrift::config.onboardLed.order);
+    uint8_t* out = pixeldrift::ledRmtFrame(onboardLedStrip);
+    if (out == nullptr){
+        return;
+    }
+    out[0] = ordered.raw[0];
+    out[1] = ordered.raw[1];
+    out[2] = ordered.raw[2];
+    pixeldrift::ledRmtSend(onboardLedStrip, 1);
+}
+
+// The battery has stayed under the cutoff: every LED off, three red flashes on the board's RGB LED
+// (so a dark car can be told from a fault), the LED data lines held low, then deep sleep with no
+// wake-up. Doesn't return.
+[[noreturn]] static void batteryCutoff(){
+    Terminal.println("[battery] low battery: lights off, going to sleep");
+    fill_solid(carledsOut, pixeldrift::MAX_LAMPS, CRGB::Black);
+    fill_solid(ugledsOut, pixeldrift::MAX_UNDERGLOW, CRGB::Black);
+    fill_solid(specledsOut, pixeldrift::MAX_SPECTATOR, CRGB::Black);
+    FastLED.show();
+    FastLED.show();   // twice: the first waits for any frame still going out
+    if (ledPowerPin != pixeldrift::PIN_NONE){
+        digitalWrite(ledPowerPin, LOW);   // LED power off, whatever the status lamp wants
+    }
+    const uint8_t level = max<uint8_t>(pixeldrift::config.statusLed.brightness, 64);
+    for (uint8_t i = 0; i < 3; i++){
+        onboardLedNow(CRGB(level, 0, 0));
+        delay(200);
+        onboardLedNow(CRGB::Black);
+        delay(200);
+    }
+    delay(20);   // the last frames out and latched (a frame of 300 LEDs takes ~9 ms)
+    // Held low through the sleep: every LED data line, the board's RGB LED and the LED power switch (off)
+    uint8_t pins[pixeldrift::NUM_LED_OUTPUTS + 2];
+    for (uint8_t i = 0; i < pixeldrift::NUM_LED_OUTPUTS; i++){
+        pins[i] = pixeldrift::config.outputs[i].pin;
+    }
+    pins[pixeldrift::NUM_LED_OUTPUTS] = ONBOARD_RGB_PIN;
+    pins[pixeldrift::NUM_LED_OUTPUTS + 1] = ledPowerPin;
+    pixeldrift::batterySleepForever(pins, sizeof pins);
+}
+#endif
+
 void setup(){
      
-    pinMode(LEDPWRPIN, OUTPUT);
-    digitalWrite(LEDPWRPIN, LOW);
+    if (BOARD_HAS_LED_POWER){
+        pinMode(LEDPWRPIN, OUTPUT);
+        digitalWrite(LEDPWRPIN, LOW);
+    }
     
     // delay(1000);
     delay(500);
@@ -3251,6 +3461,10 @@ void setup(){
     #endif
     pixeldrift::configPrintSummary(Terminal);
     ugLevel = pixeldrift::config.underglow.brightness;
+    #if defined (BATT_VOLTAGE_LVC)
+        // Readings start now; the cell count follows 2 s after a battery shows up
+        pixeldrift::batteryBegin(BATT_SENSE_PIN, BATT_DIVIDER_TOP_OHM, BATT_DIVIDER_BOTTOM_OHM, Terminal);
+    #endif
 
     // The LED power switch moves to config.json's pin (the build default has been held low until now)
     ledPowerPin = pixeldrift::config.ledPowerPin;
@@ -3261,7 +3475,7 @@ void setup(){
 
 
     rcProtocol = pixeldrift::config.rc.protocol;
-    rcChannels = rcIsSerial() ? pixeldrift::config.rc.channels : pixeldrift::RC_PWM_INPUTS;   // PWM: CH1..CH4
+    rcChannels = rcIsSerial() ? pixeldrift::config.rc.channels : NUM_PWM_WIRES;   // PWM: one per wire
     if (rcIsSerial()){
         SerialRC_init();
         SerialRC_checkRangesChanged();   // notes the ranges in use at power-up
@@ -3328,6 +3542,12 @@ void setup(){
 
 void loop(){
     pixeldrift::otaLoop();
+    #if defined (BATT_VOLTAGE_LVC)
+        // Waits for a firmware update that's being written, then cuts off
+        if (pixeldrift::batteryLoop(pixeldrift::otaBusy())){
+            batteryCutoff();
+        }
+    #endif
     if (pixeldrift::webLoop()){
         // Settings changed on the page. Most are read straight from pixeldrift::config; these are copied out.
         ugLevel = pixeldrift::config.underglow.brightness;        

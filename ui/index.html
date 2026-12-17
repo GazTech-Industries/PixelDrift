@@ -131,6 +131,8 @@ input[type=range]::-moz-range-thumb{width:28px;height:28px;border-radius:50%;bac
 .power p{display:flex;justify-content:space-between;gap:8px}
 .power p>span:first-child{overflow:hidden;text-overflow:ellipsis}
 .power .more{flex:none;color:var(--dim);font-weight:400}
+.power.batt{cursor:default}
+.power.batt .barrow{grid-template-columns:58px minmax(0,1fr) 92px}
 .parts{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;font-size:13px;padding:8px 12px;
   border:1px solid var(--line);border-radius:10px;background:#fff}
 .parts span:nth-child(odd){color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -253,6 +255,7 @@ body.menutop #toast{bottom:calc(24px + env(safe-area-inset-bottom))}
   <p class="hint" id="stripHint">Tap a lamp to flash it on the car.</p>
   <div class="chips" id="chips"></div>
   <div class="power" id="powerNow" role="button" tabindex="0" aria-expanded="false" hidden></div>
+  <div class="power batt" id="battNow" hidden></div>
   <div class="card" id="previewRow" hidden>
     <label class="switchrow"><span>Lights on<small>Light the car without the lights switch, to check the LEDs. Off again at Done.</small></span>
       <input type="checkbox" class="sw" id="previewLights"></label>
@@ -362,7 +365,7 @@ body.menutop #toast{bottom:calc(24px + env(safe-area-inset-bottom))}
   <div class="card">
     <h2>Profiles</h2>
     <div class="stack" id="profiles"></div>
-    <p class="hint">A profile is a copy of every setting except Wi-Fi, the power limit and the LED driver, so one board can be set up for several cars or
+    <p class="hint">A profile is a copy of every setting except Wi-Fi, the power limit, the battery and the LED driver, so one board can be set up for several cars or
       bodies. Profiles are kept through a factory reset.</p>
   </div>
   <div class="card">
@@ -377,6 +380,15 @@ body.menutop #toast{bottom:calc(24px + env(safe-area-inset-bottom))}
       the mA per LED of each output above, and dims them to stay under the limit, so they can't pull the 5 V down and
       reset the board. Set it to what the 5 V supply can give all the time, not its peak. 0 turns the limit off.
       It stays with the board, like the Wi-Fi settings, so loading a profile doesn't change it.</p>
+  </div>
+  <div class="card" id="batteryCard" hidden>
+    <h2>Battery</h2>
+    <div class="stack" id="battery"></div>
+    <p class="hint">The board measures the battery and, once it has stayed under the cut-off for 10 s, turns the lights
+      off and goes to sleep. Short dips while the motor or the LEDs pull hard don't count. Switch off and charge the
+      battery, then switch on again. Under about 4.5 V there's no battery (USB power) and nothing is cut off.
+      The board still draws a little while it sleeps (the LEDs' idle current), so unplug the battery soon after.
+      It stays with the board, like the power limit.</p>
   </div>
   <div class="card">
     <h2>Features</h2>
@@ -979,6 +991,8 @@ function updateStatus() {
   $("chips").replaceChildren(...chips);
   $("powerNow").hidden = !st.power;
   if (st.power) $("powerNow").replaceChildren(...powerRow(st.power));
+  $("battNow").hidden = !st.battery;
+  if (st.battery) $("battNow").replaceChildren(...batteryRow(st.battery));
 
   $("previewRow").hidden = !st.car;
   // Not just after a tap: a reading from before the car had it could flick the switch back
@@ -1037,6 +1051,73 @@ function powerRow(p) {
   else if (p.limitMa && p.extraPct < 100) text = "Dimmed: underglow and spectator " + p.extraPct + "%";
   const line = h("p", {class: limiting ? "on" : ""}, h("span", null, text), h("span", {class: "more"}, powerOpen ? "Hide ▴" : "Details ▾"));
   return powerOpen ? [row, line, powerParts(p)] : [row, line];
+}
+
+// The battery (boards that measure it): the voltage as a bar from the cut-off to a full cell, and a
+// line under it with the cells and the cut-off, or the countdown. Always two lines, so nothing moves.
+const volts = mv => (mv / 1000).toFixed(2) + " V";
+function batteryRow(b) {
+  if (b.state === "none") return [bar("Battery", 0, "-"), h("p", null, h("span", null, "No battery: running on USB power"))];
+  const cell = b.cells ? b.mv / b.cells : 0, cutCell = b.cells ? b.cutoffMv / b.cells : 0;
+  const row = bar("Battery", b.cells ? (cell - cutCell) / (4200 - cutCell) : 0, volts(b.mv));
+  const low = b.state === "low" || b.state === "cutting";
+  row.querySelector(".track b").classList.toggle("over", low);
+  const cells = b.cells + "S" + (b.auto ? " (auto)" : "") + ", " + volts(cell) + " a cell";
+  let text = "Measuring…";
+  if (b.state === "cutting") text = b.cutoff ? "Under the cut-off: lights off in " + (b.cutInS ?? 0) + " s"
+                                             : "Under the cut-off (" + volts(b.cutoffMv) + "), cut-off switched off";
+  else if (b.state === "low") text = "Low: " + cells + ", cut-off " + volts(b.cutoffMv);
+  else if (b.state === "ok") text = cells + " · cut-off " + (b.cutoff ? volts(b.cutoffMv) : "off");
+  return [row, h("p", {class: low ? "on" : ""}, h("span", null, text))];
+}
+
+// Setup's Battery card: the cut-off switch, the cells, the cut-off per cell, and a correction
+// against a meter (the ESP32's ADC can be a few percent out)
+function batterySetup() {
+  const b = cfg.battery || {cutoff: true, cells: 0, cellCutoffMv: 3400, cal: 10000};
+  const set = c => change({battery: c});
+  const cellNames = {0: "Auto", 2: "2S", 3: "3S", 4: "4S"};
+  const cellChoices = [0, 2, 3, 4].filter(n => n <= (board.batteryCellsMax || 4)).map(String);
+  const lo = board.batteryCutoffMinMv || 3000, hi = board.batteryCutoffMaxMv || 3800;
+  const cutoff = h("input", {type: "number", inputMode: "decimal", value: (b.cellCutoffMv / 1000).toFixed(2),
+    min: lo / 1000, max: hi / 1000, step: 0.05, onchange: e => {
+      let mv = Math.round(Number(e.target.value) * 100) * 10;
+      mv = Math.max(lo, Math.min(hi, isNaN(mv) ? b.cellCutoffMv : mv));
+      e.target.value = (mv / 1000).toFixed(2);
+      set({cellCutoffMv: mv});
+    }});
+  const meter = h("input", {type: "number", inputMode: "decimal", min: 4, max: 25, step: 0.01, placeholder: "e.g. 11.84"});
+  const calibrate = () => {
+    const want = Math.round(Number(meter.value) * 1000), now = st && st.battery && st.battery.mv;
+    if (!now) return toast("No battery reading to correct: connect the battery first", true);
+    if (!(want >= 4000)) return toast("Type the voltage your meter shows across the battery", true);
+    const cal = Math.round((b.cal || 10000) * want / now);
+    if (cal < 9000 || cal > 11000) return toast("That's more than 10% out: check the meter and the battery wiring", true);
+    set({cal});
+    meter.value = "";
+    renderSetup();
+  };
+  return [
+    switchRow("Low-battery cut-off", "Lights off and sleep when the battery runs down. Off: only show the voltage",
+      b.cutoff, v => set({cutoff: v})),
+    h("div", {class: "grid2"},
+      field("Cells", select(cellChoices, String(b.cells), cellNames, v => set({cells: Number(v)}))),
+      field("Cut-off per cell (V)", cutoff)),
+    h("p", {class: "hint"}, "Auto works the cells out when the battery is connected. A 4S pack that's nearly flat can " +
+      "look like a full 3S, so pick the cells if you always use the same packs."),
+    h("h3", null, "Correct the reading"),
+    h("div", {class: "grid2"}, field("Meter reading (V)", meter),
+      h("div", {class: "field"}, h("span", null, "\u00a0"),
+        h("button", {type: "button", class: "btn small", onclick: calibrate}, "Correct to this"))),
+    h("p", {class: "hint", id: "battCalNow"}, battCalText()),
+    h("button", {type: "button", class: "btn small", onclick: () => { set({cal: 10000}); renderSetup(); }}, "Clear the correction")];
+}
+function battCalText() {
+  const b = st && st.battery, cal = (cfg.battery && cfg.battery.cal) || 10000;
+  const pct = (cal - 10000) / 100;
+  const corr = cal === 10000 ? "no correction" : "correction " + (pct > 0 ? "+" : "") + pct.toFixed(2) + "%";
+  if (!b || b.state === "none") return "No battery connected · " + corr;
+  return "The car reads " + volts(b.mv) + " now · " + corr;
 }
 
 // Steering, throttle and the aux channels as bars
@@ -1550,6 +1631,12 @@ document.querySelectorAll(".slider input[type=range]").forEach(r => {
 });
 
 // --- RC ---
+// Two-wire boards (the PixelDrift PCB): a PWM receiver has throttle on the first wire, always, and a
+// second wire that cfg.rc.pwmWire2 makes steering or Aux 1. board.pwmPins is [throttle, second wire].
+const twoWire = () => !!board.pwmWire2Choices;
+const wire2Aux = () => twoWire() && cfg.rc.pwmWire2 === "aux1";
+const WIRE2_LABELS = {steering: "Steering (CH1)", aux1: "Aux 1 (switch or knob)"};
+
 function renderRc() {
   const rc = st && st.rc;
   $("rcProto").textContent = rc ? label(RX_LABELS, rc.protocol) + " · " + rc.channels + " ch" : "No receiver";
@@ -1562,8 +1649,9 @@ function renderRc() {
   if (rc && !$("deadband").contains(document.activeElement)) renderDeadband();
   $("revCard").hidden = !rc;
   if (rc) renderReverse(rc);
-  // A PWM receiver's CH3 and CH4 are AUX1 and AUX2
-  const numAux = !rc ? 0 : rc.raw ? Math.min(5, rc.channels - 3) : rc.protocol === "PWM" ? 2 : 0;
+  // A PWM receiver's CH3 and CH4 are AUX1 and AUX2 (a two-wire board's second wire, when set to Aux 1, is AUX1)
+  const pwmAux = twoWire() ? (wire2Aux() ? 1 : 0) : 2;
+  const numAux = !rc ? 0 : rc.raw ? Math.min(5, rc.channels - 3) : rc.protocol === "PWM" ? pwmAux : 0;
   $("auxCard").hidden = numAux <= 0;
   $("learn").hidden = !!learn;
   $("learnHint").hidden = $("learnBtns").hidden = !learn;
@@ -1599,18 +1687,34 @@ function renderRxPick() {
       renderRc();
     });
   } else {
-    chans = h("input", {type: "text", disabled: true, value: rc.protocol === "SANWA" ? "4 channels" : "Up to 4 inputs"});
+    chans = h("input", {type: "text", disabled: true, value: rc.protocol === "SANWA" ? "4 channels" :
+      twoWire() ? "2 inputs" : "Up to 4 inputs"});
   }
-  $("rxPick").replaceChildren(field("Type", type), field("Channels", chans));
-
   // board.pwmPins / pwmPinNames are in rc.pwmCal's order: throttle, steering, aux 1, aux 2
+  // (two-wire boards: throttle, then the second wire)
   const pwm = board.pwmPins || [], pwmNames = board.pwmPinNames || [];
   const pwmPin = i => pwmNames[i] || pinName(pwm[i]);
-  let hint = rc.protocol === "PWM"
-    ? "A wire for each: CH1 steering on " + pwmPin(1) + ", CH2 throttle on " + pwmPin(0) + ", CH3 Aux 1 on " + pwmPin(2) +
+  const fields = [field("Type", type), field("Channels", chans)];
+  if (rc.protocol === "PWM" && twoWire()) {
+    // Live: the car moves the wire straight away, no reboot
+    fields.push(field("Second wire: " + pwmPin(1), select(board.pwmWire2Choices, rc.pwmWire2 || "steering",
+      WIRE2_LABELS, v => {
+        change({rc: {pwmWire2: v}});
+        renderRc();
+        toast("Second wire is now " + (v === "aux1" ? "Aux 1: set what it does under Switches and knobs" : "steering"));
+      })));
+  }
+  $("rxPick").replaceChildren(...fields);
+
+  let hint = rc.protocol !== "PWM"
+    ? "CH1 steering, CH2 throttle, CH3 gyro, then AUX1 to AUX5." + (rc.protocol === "SANWA" ? " Sanwa sends 4 channels." : "")
+    : twoWire()
+    ? "Two wires: CH2 throttle on " + pwmPin(0) + ", always, and the second wire on " + pwmPin(1) + " for steering or " +
+      "Aux 1. With Aux 1 the car has no steering input, so turn signals from steering don't work; with steering " +
+      "there's no aux switch, so the lights follow the throttle. The second wire changes straight away."
+    : "A wire for each: CH1 steering on " + pwmPin(1) + ", CH2 throttle on " + pwmPin(0) + ", CH3 Aux 1 on " + pwmPin(2) +
       " and CH4 Aux 2 on " + pwmPin(3) + ". Aux 1 and Aux 2 are optional: set what they do under Switches and knobs. " +
-      "LEDs can't use those pins while the receiver is PWM."
-    : "CH1 steering, CH2 throttle, CH3 gyro, then AUX1 to AUX5." + (rc.protocol === "SANWA" ? " Sanwa sends 4 channels." : "");
+      "LEDs can't use those pins while the receiver is PWM.";
   const now = st && st.rc;
   if (now && (now.protocol !== rc.protocol || (rc.protocol === "SBUS" && now.channels !== rc.channels))) {
     hint += " The car uses " + label(RX_LABELS, now.protocol) + (now.protocol === "PWM" ? "" : ", " + now.channels +
@@ -1629,8 +1733,10 @@ function renderDeadband() {
 
 // Which channels can be reversed, as [rc.reverse index, name]: a serial receiver's channels, or a PWM
 // receiver's four inputs. Its CH3 / CH4 are AUX1 / AUX2, so they use AUX1's and AUX2's switches.
+// A two-wire board: throttle and whichever the second wire is.
 function reversible(rc) {
   if (rc.raw) return rc.raw.map((v, i) => [i, "CH" + (i + 1) + " " + CHANNEL_NAMES[i]]);
+  if (twoWire()) return [[1, "CH2 Throttle"], wire2Aux() ? [3, "Aux 1 (second wire)"] : [0, "CH1 Steering (second wire)"]];
   return [[0, "CH1 Steering"], [1, "CH2 Throttle"], [3, "CH3 Aux 1"], [4, "CH4 Aux 2"]];
 }
 function isReversed(ch) {
@@ -1674,7 +1780,7 @@ function auxRow(i, pwm) {
     select(["hue", "brightness"], cfg.underglow.knob || "hue", {hue: "Turns the hue", brightness: "Turns brightness"},
       v => change({underglow: {knob: v}}));
   return h("div", {class: "stack"},
-    h("div", {class: "head"}, h("h3", null, "AUX" + (i + 1) + " (CH" + (i + (pwm ? 3 : 4)) + ")"), live),
+    h("div", {class: "head"}, h("h3", null, "AUX" + (i + 1) + (pwm && twoWire() ? " (second wire)" : " (CH" + (i + (pwm ? 3 : 4)) + ")")), live),
     h("div", {class: showPositions || knob ? "auxsel" : "stack"}, fn, showPositions && positions, knob),
     a.fn !== "none" && hint,
     a.fn === "underglow" && cfg.underglow && ugPositionRows(i, a));
@@ -1693,8 +1799,11 @@ function updateRc() {
     if (rc.us) {
       const n = rc.neutralUs || [];
       const us = v => v ? v + " µs" : "no signal";
-      $("pwmUs").textContent = "Steering " + us(rc.us[1]) + " (neutral " + n[1] + "), throttle " + us(rc.us[0]) +
-        " (neutral " + n[0] + "), aux 1 " + us(rc.us[2]) + ", aux 2 " + us(rc.us[3]) + " · " + rc.capture;
+      $("pwmUs").textContent = twoWire()
+        ? "Throttle " + us(rc.us[0]) + " (neutral " + n[0] + "), second wire " + (wire2Aux() ? "aux 1 " + us(rc.us[2])
+          : "steering " + us(rc.us[1]) + " (neutral " + n[1] + ")") + " · " + rc.capture
+        : "Steering " + us(rc.us[1]) + " (neutral " + n[1] + "), throttle " + us(rc.us[0]) +
+          " (neutral " + n[0] + "), aux 1 " + us(rc.us[2]) + ", aux 2 " + us(rc.us[3]) + " · " + rc.capture;
     }
   }
   $("serialNeutral").hidden = !rc.raw || !rc.neutral;
@@ -1761,9 +1870,11 @@ function calSpec(rc) {
   if (rc && rc.raw) return {now: rc.raw, key: "cal", min: sanwa ? board.sanwaCalMin : board.rcCalMin,
     max: sanwa ? board.sanwaCalMax : board.rcCalMax, minSpan: board.rcCalMinSpan,
     names: rc.raw.map((v, i) => "CH" + (i + 1) + " " + CHANNEL_NAMES[i] + (isReversed(i) ? " ⇄" : ""))};
+  // A two-wire board learns only its two wires: throttle, and steering or aux 1
   if (rc && rc.us && cfg.rc.pwmCal) return {now: rc.us, key: "pwmCal", min: board.pwmCalMin, max: board.pwmCalMax,
-    minSpan: board.pwmCalMinSpan, order: [1, 0, 2, 3],
-    names: [[1, "CH2 Throttle"], [0, "CH1 Steering"], [3, "CH3 Aux 1"], [4, "CH4 Aux 2"]].map(([r, n]) => n + (isReversed(r) ? " ⇄" : ""))};
+    minSpan: board.pwmCalMinSpan, order: twoWire() ? [0, wire2Aux() ? 2 : 1] : [1, 0, 2, 3],
+    names: [[1, "CH2 Throttle"], [0, "CH1 Steering"], [3, twoWire() ? "Aux 1" : "CH3 Aux 1"], [4, "CH4 Aux 2"]]
+      .map(([r, n]) => n + (isReversed(r) ? " ⇄" : ""))};
   return null;
 }
 
@@ -1781,38 +1892,46 @@ $("learnSave").addEventListener("click", () => {
   const cs = calSpec(st && st.rc);
   if (!cs || !learn) return;
   const cal = cfg.rc[cs.key].map(p => p.slice()), kept = [];
-  learn.lo.forEach((l, i) => {
-    const a = Math.max(l, cs.min), b = Math.min(learn.hi[i], cs.max);
+  const inputs = cs.order || learn.lo.map((l, i) => i);   // only the inputs on the bars
+  inputs.forEach(i => {
+    const a = Math.max(learn.lo[i], cs.min), b = Math.min(learn.hi[i], cs.max);
     if (b - a >= cs.minSpan) cal[i] = [a, b];
     else kept.push(cs.names[i]);
   });
   learn = null;
   change({rc: {[cs.key]: cal}}, true);
   renderRc();
-  const centre = kept.length < cal.length ? ". Measuring the centre, keep the sticks still" : "";
+  const centre = kept.length < inputs.length ? ". Measuring the centre, keep the sticks still" : "";
   toast((kept.length ? "Saved. " + kept.join(", ") + " didn't move, so kept " + (kept.length > 1 ? "their ranges" : "its range")
                      : "Ranges saved") + centre);
 });
 
 // --- Setup ---
+const PIN_NONE = 255;   // config.json's "no pin": an Unassigned LED output stays off and frees its pin
+
 function pinName(gpio) {
+  if (gpio === PIN_NONE) return "unassigned";
   const p = board.pins.find(p => p.gpio === gpio);
   return p ? (p.label ? p.label + " (GPIO" + gpio + ")" : "GPIO" + gpio) : "no pin";
 }
 
-// The pin choices for one output (or "power"): pins another output or the receiver has are greyed out
+// The pin choices for one output (or "power"): pins another output or the receiver has are greyed out.
+// An output can also be Unassigned (off, no pin), which frees its pin, e.g. to swap two outputs' pins.
 function pinSelect(current, owner, onpick) {
   const used = {};
-  if (owner !== "power") used[cfg.ledPowerPin] = "LED power";
+  if (owner !== "power" && board.ledPower !== false) used[cfg.ledPowerPin] = "LED power";
   for (const id of board.outputs) {
-    if (id !== owner && cfg.outputs[id].count > 0) used[cfg.outputs[id].pin] = label(OUTPUT_LABELS, id);
+    if (id !== owner && cfg.outputs[id].count > 0 && cfg.outputs[id].pin !== PIN_NONE)
+      used[cfg.outputs[id].pin] = label(OUTPUT_LABELS, id);
   }
   const opts = board.pins.map(p => {
     const pwmInput = cfg.rc.protocol === "PWM" && (board.pwmPins || []).includes(p.gpio);
     const why = (pwmInput && "PWM receiver input") || used[p.gpio];
     return h("option", {value: p.gpio, disabled: !!why && p.gpio !== current}, pinName(p.gpio) + (why ? ", " + why : ""));
   });
-  if (!board.pins.some(p => p.gpio === current)) opts.unshift(h("option", {value: current}, "Not set"));
+  if (owner !== "power") opts.push(h("option", {value: PIN_NONE}, "Unassigned"));
+  if (!board.pins.some(p => p.gpio === current) && (owner === "power" || current !== PIN_NONE))
+    opts.unshift(h("option", {value: current}, "Not set"));
   const s = h("select", {onchange: e => onpick(Number(e.target.value))}, opts);
   s.value = current;
   return s;
@@ -2024,7 +2143,8 @@ function renderSetup() {
     else if (id === "carRgb") count = h("input", {type: "text", value: lamps - cfg.outputs.carRgbw.count + " (the rest)", disabled: true});
     else if (id === "spectator") count = numberInput(o.count, 0, board.maxSpectator || 20, 1, v => set({count: v}));
     else count = numberInput(o.count, 0, board.maxUnderglow, 2, v => set({count: v}));
-    outs.push(h("h3", null, label(OUTPUT_LABELS, id) + (o.count ? "" : " (not used)")),
+    const unassigned = o.pin === PIN_NONE;
+    outs.push(h("h3", null, label(OUTPUT_LABELS, id) + (!o.count ? " (not used)" : unassigned ? " (unassigned, off)" : "")),
       h("div", {class: "grid2"},
         field("Pin", pinSelect(o.pin, id, v => set({pin: v}))),
         field("LEDs", count),
@@ -2034,10 +2154,14 @@ function renderSetup() {
     if (o.count > 0 && id !== "carRgbw" && RGBW_CHIPS.includes(o.chip))
       outs.push(h("p", {class: "hint"}, o.chip + " LEDs are RGBW, so they belong on the RGBW part of the car strip. " +
         "Here they'd get 3 bytes each instead of 4 and show the wrong colours."));
-    if (o.count > 0) outs.push(orderTest && orderTest.id === id ? orderTestPanel()
+    if (o.count > 0 && unassigned)
+      outs.push(h("p", {class: "hint"}, "Unassigned: these LEDs stay off and the pin is free for another output. " +
+        "Pick a pin to use them again (after a reboot)."));
+    else if (o.count > 0) outs.push(orderTest && orderTest.id === id ? orderTestPanel()
       : h("button", {type: "button", class: "btn small", onclick: () => startOrderTest(id)}, "Test the colour order"));
   }
-  outs.push(h("h3", null, "LED power switch"),
+  // Left out on a board with no LED power switch (board.ledPower false, e.g. the PixelDrift PCB)
+  if (board.ledPower !== false) outs.push(h("h3", null, "LED power switch"),
     field("Pin", pinSelect(cfg.ledPowerPin, "power", v => { change({ledPowerPin: v}); renderSetup(); })));
   // One driver per build since 1.12.0 (PixelDrift RMT on the S3, FastLED's elsewhere), so no picker
   const drivers = board.ledDrivers || ["FastLED"];
@@ -2058,6 +2182,9 @@ function renderSetup() {
       field("Board, Wi-Fi on (mA)", numberInput(pw.boardMa, 0, board.powerBoardMaxMa || 1000, 10, v => setPower({boardMa: v})))),
     switchRow("Keep the car lamps bright", "Over the limit, dim the underglow and spectator lights first",
       pw.carFirst, v => setPower({carFirst: v})));
+
+  $("batteryCard").hidden = board.batterySensePin === undefined;
+  if (board.batterySensePin !== undefined) $("battery").replaceChildren(...batterySetup());
 
   const f = cfg.features;
   const feature = (k, text, small) => switchRow(text, small, f[k], v => change({features: {[k]: v}}));
@@ -2580,8 +2707,8 @@ function onboardLedSection() {
     orderTest && orderTest.id === "onboard" ? orderTestPanel()
       : h("button", {type: "button", class: "btn small", onclick: () => startOrderTest("onboard")}, "Test the colour order"),
     h("p", {class: "hint"}, "It shows the same colours as a status lamp (see a Status LED lamp on the Lamps screen) " +
-      "at the same brightness. It runs from the board's 3.3 V, so it stays lit with the LED power off, and " +
-      "the power limit doesn't dim it."));
+      "at the same brightness. It runs from the board's 3.3 V, so " +
+      (board.ledPower !== false ? "it stays lit with the LED power off, and " : "") + "the power limit doesn't dim it."));
   return out;
 }
 
@@ -2622,6 +2749,8 @@ function gotStatus(s) {
       if (orderTest) showOrderTest();
       const d = $("ledDriverNow");
       if (d && d.textContent !== ledDriverText()) d.textContent = ledDriverText();
+      const bc = $("battCalNow");
+      if (bc && bc.textContent !== battCalText()) bc.textContent = battCalText();
     }
   }
 }
