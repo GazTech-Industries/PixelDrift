@@ -7,6 +7,12 @@
 // straight away, and Wi-Fi stays on until the settings page's "Done" button (POST /api/exit),
 // a profile button on the welcome page (POST /api/drive) or a power cycle.
 //
+// While Wi-Fi is off, the board's BOOT button turns it back on, as at power-up: the access point
+// opens for wifi.apWindowS seconds and a phone that joins puts the board in config mode. The
+// button is only read while Wi-Fi is off, and never at power-up (the chip reads it then to pick
+// its boot mode): the pin is set up when Wi-Fi first turns off, and a press only counts once the
+// button has been seen up, so holding it through power-up does nothing.
+//
 // The web server runs in its own task, so it never changes `config` directly. Changes from
 // the page are checked and queued, and webLoop() (called from loop()) applies them between
 // frames and saves config.json a moment after the last change.
@@ -26,7 +32,8 @@ namespace pixeldrift {
 using WebStatusFiller = void (*)(JsonObject out);
 
 // Starts the access point and the web server. Call from setup(), after configBegin().
-void webBegin(Print& log, WebStatusFiller status);
+// bootButtonPin is the board's BOOT button (GPIO0 on the ESP32-S3), or PIN_NONE for none.
+void webBegin(Print& log, WebStatusFiller status, uint8_t bootButtonPin);
 
 // Call every loop(). Applies changes from the page, saves them, runs the AP window and the
 // page's Done / Reboot buttons. Returns true when `config` has just changed, so main.cpp can

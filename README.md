@@ -266,12 +266,18 @@ The pages carry a web app manifest and icons, so **Add to Home Screen** gives a 
 5. In Settings, set up the LED outputs, lamps, receiver and colours (see below). Changes show on
    the car straight away and are saved about a second later.
 6. Press **Done, back to driving** (top of the Status screen). Wi-Fi turns off and the lights
-   carry on. Power-cycle the car to get back in.
+   carry on. Press the board's **BOOT** button (or power-cycle the car) to get back in.
 
 **How Wi-Fi behaves**: the access point is on for *Seconds to join after power-up* (120 s by
 default, 10 to 600). If nobody joins, Wi-Fi turns off for the rest of the run. Once a phone joins,
 the car is in config mode: the lights keep running from the receiver, and Wi-Fi stays on until
 Done, a welcome-page profile button, or a power cycle. There is no idle timeout.
+
+**Turning Wi-Fi back on**: while Wi-Fi is off, press the board's **BOOT** button (GPIO0 on the
+ESP32-S3 boards; from v1.21.0). The access point opens again just as at power-up, for the same
+*Seconds to join*, and the status LED breathes blue. The button does nothing while Wi-Fi is on, and
+it isn't read at power-up: holding BOOT while powering up still puts the ESP32 in its USB download
+mode, as it always has, and a button held since power-up only counts once it has been let go.
 
 ---
 
@@ -841,7 +847,7 @@ The serial log runs at 115200 baud over the board's USB port.
 
 | Problem | Try |
 |---|---|
-| Can't see the car's Wi-Fi | Look for PixelDrift-XXXX. Join within the window (2 min by default) after power-up; power-cycle to reopen it. On a XIAO, fit the antenna |
+| Can't see the car's Wi-Fi | Look for PixelDrift-XXXX. Join within the window (2 min by default) after power-up; press BOOT on the board (or power-cycle) to reopen it. On a XIAO, fit the antenna |
 | Phone joins but the page won't load | Go to http://192.168.4.1 (not https). Accept "stay connected without internet"; turn mobile data off briefly |
 | Laptop loses web pages while on the car's Wi-Fi as well as its own | Firmware 1.12.2 or later fixes this (the car's DNS only answers its own names). After updating, run `ipconfig /flushdns` once to clear names Windows cached as 192.168.4.1 |
 | Page stalls on a phone | `tools/web_check.py` (from a laptop on the car's Wi-Fi) times the car's replies. If it runs clean, the issue is the phone's connection |

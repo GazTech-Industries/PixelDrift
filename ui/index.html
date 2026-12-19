@@ -244,7 +244,7 @@ body.menutop #toast{bottom:calc(24px + env(safe-area-inset-bottom))}
 <section id="tab-status" class="tab">
   <div class="stack done-top">
     <button class="btn primary" id="done" type="button">Done, back to driving</button>
-    <p class="hint">Done turns the car's Wi-Fi off and the lights carry on as normal. Switch the car off and on to come back here.</p>
+    <p class="hint">Done turns the car's Wi-Fi off and the lights carry on as normal. Press the board's BOOT button, or switch the car off and on, to come back here.</p>
   </div>
   <div class="dark">
     <div class="carview" id="carView" aria-label="The car from above, with its lamps and underglow in their colours right now"></div>
@@ -2249,7 +2249,9 @@ function renderSetup() {
     field("Password", pass),
     h("label", {class: "switchrow", style: "min-height:32px;font-size:14px"}, "Show password",
       h("input", {type: "checkbox", class: "sw", onchange: e => pass.type = e.target.checked ? "text" : "password"})),
-    field("Seconds to join after power-up", numberInput(w.apWindowS, 10, 600, 1, v => change({wifi: {apWindowS: v}}))));
+    field("Seconds to join after power-up", numberInput(w.apWindowS, 10, 600, 1, v => change({wifi: {apWindowS: v}}))),
+    ...(board && board.wifiButtonPin !== undefined ? [h("p", {class: "hint"},
+      "Wi-Fi turned off? Press the board's BOOT button to turn it back on for the same time. The button only works while Wi-Fi is off.")] : []));
 
   const menu = cfg.page && cfg.page.menu === "top" ? "top" : "bottom";
   $("page").replaceChildren(field("Menu bar", select(["bottom", "top"], menu, {bottom: "Bottom of the screen", top: "Top of the screen"},
@@ -2340,7 +2342,9 @@ async function post(path) {
 $("done").addEventListener("click", async () => {
   try {
     await post("/api/exit");
-    finish("Wi-Fi is off and the lights are running. Switch the car off and on to change settings again.");
+    finish("Wi-Fi is off and the lights are running. " + (board && board.wifiButtonPin !== undefined
+      ? "Press the board's BOOT button, or switch the car off and on, to change settings again."
+      : "Switch the car off and on to change settings again."));
   } catch (e) {
     toast("Couldn't reach the car: " + e.message, true);
   }
