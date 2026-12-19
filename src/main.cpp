@@ -9,8 +9,8 @@
 //   MAJOR a breaking change, e.g. old config.json or profiles no longer load (MINOR and FIX go to 0)
 // The build date comes from tools/build_date.py at build time.
 #define VERSION_MAJOR 1
-#define VERSION_MINOR 20
-#define VERSION_FIX 2
+#define VERSION_MINOR 21
+#define VERSION_FIX 0
 
 #include <Arduino.h>
 #define FASTLED_INTERNAL //Supress FastLED pragma warning
@@ -1271,6 +1271,7 @@ struct AuxFunctionStates {
     CarStates highBeam        = OFF;
     bool      underglowFitted = false;
     uint8_t   underglow       = pixeldrift::UGFX_OFF;   // the effect the switch position picks
+    uint8_t   underglowAux    = 0;                      // which aux channel (0 = AUX1) is the underglow switch
     bool      hueFitted       = false;
     uint8_t   hue             = 0;
     bool      spectatorFitted = false;
@@ -1674,6 +1675,7 @@ void updateAuxState(){
                 if (!auxFn.underglowFitted){
                     auxFn.underglowFitted = true;
                     auxFn.underglow = fx;
+                    auxFn.underglowAux = i;
                 }
                 break;
             }
@@ -1921,6 +1923,25 @@ void serviceSteeringSignalLamps(){
 uint8_t ugLevel = UG_BRIGHTNESS;
 // The effect the underglow showed last, for the settings page
 uint8_t ugFxNow = pixeldrift::UGFX_OFF;
+// What picked that effect, for the settings page ("underglowBy" in /api/status), so it can say why the
+// underglow is doing what it does: an aux switch, the "without a switch" setting, or something else.
+enum UgSource : uint8_t {
+    UG_BY_LIGHTS_OFF,   // the main lights are off, so the underglow is dark
+    UG_BY_FEATURE_OFF,  // the underglow is switched off in Setup > Features
+    UG_BY_SWITCH,       // an aux channel set to Underglow mode (auxFn.underglowAux), at its position's effect
+    UG_BY_NO_SWITCH,    // no channel is an underglow switch: config.json's underglow.noSwitch
+    UG_BY_PREVIEW       // the settings page's "Show this effect on the car"
+};
+uint8_t ugSourceNow = UG_BY_LIGHTS_OFF;
+const char* ugSourceName(uint8_t by){
+    switch (by){
+        case UG_BY_FEATURE_OFF: return "featureOff";
+        case UG_BY_SWITCH:      return "switch";
+        case UG_BY_NO_SWITCH:   return "noSwitch";
+        case UG_BY_PREVIEW:     return "preview";
+        default:                return "lightsOff";
+    }
+}
 
 // The underglow is split into two equal sides, each starting at the front
 inline uint16_t ugLedsPerSide(){
@@ -2419,14 +2440,19 @@ void serviceSignalLamps(){
             serviceHighBeams(auxFn.highBeam);
         }
         if (pixeldrift::config.features.neons){
-            // No underglow switch (or a PWM receiver): config.json's underglow.noSwitch whenever the lights are on
+            // No channel set to Underglow mode (for example a Sanwa receiver, whose only aux channel is
+            // CH4, or a PWM receiver without its aux wires): config.json's underglow.noSwitch whenever
+            // the lights are on
+            ugSourceNow = auxFn.underglowFitted ? UG_BY_SWITCH : UG_BY_NO_SWITCH;
             serviceUnderglow(auxFn.underglowFitted ? auxFn.underglow : pixeldrift::config.underglow.noSwitch);
         }
         else{
+            ugSourceNow = UG_BY_FEATURE_OFF;
             serviceUnderglow(pixeldrift::UGFX_OFF);  // switched off in config.json
         }
     }
     else{
+        ugSourceNow = UG_BY_LIGHTS_OFF;
         initDarkMode();
         if (readyforpwroff) {
             LEDpwr(OFF);
@@ -3378,6 +3404,8 @@ void webStatus(JsonObject out){
         car["lights"]   = mainLightsOn();
         car["hazards"]  = hazardsActive;
         car["underglow"] = pixeldrift::underglowFxName(ugFxNow);
+        car["underglowBy"] = ugSourceName(ugSourceNow);
+        if (auxFn.underglowFitted) car["underglowAux"] = auxFn.underglowAux;   // the underglow switch, 0 = AUX1
         // Counting down to the hazards: lights on, throttle idle and hazards switched on
         if (pixeldrift::config.features.hazards && !hazardsActive && mainLightsOn() && carState[THROTTLE] == IDLING){
             const uint32_t idleMs = millis() - hazardIdleStartMs;
@@ -3578,6 +3606,7 @@ void loop(){
     if (previewingUg){
         // The Lamps screen's "Show on the car": that effect on the underglow, lit even with the lights off
         LEDpwr(ON);
+        ugSourceNow = UG_BY_PREVIEW;
         serviceUnderglow(previewUgFx);
     }
     applyLedColourOrder();
