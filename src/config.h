@@ -330,6 +330,11 @@ struct RcConfig {
     uint8_t    pwmWire2;        // PwmWire2: what a 2-wire board's second PWM wire is (steering or Aux 1). Live.
     uint8_t    throttleDeadband;   // % of travel either side of neutral that reads as 0 (0..RC_DEADBAND_MAX)
     uint8_t    steeringDeadband;
+    // Measure throttle and steering neutral from the first frames / pulses at power-up (true, the
+    // factory default). Off: the centre saved from the last measure is used (see boot_info.h), or the
+    // middle of the range (serial) / 1500 us (PWM) if none is saved. Saving ranges on the RC page
+    // still measures it. Read at power-up.
+    bool       learnCentre;
     // Reverse a channel's direction, applied after calibration so everything that reads it (steering,
     // throttle, the aux switches) sees the corrected direction. Indexed by channel: CH1 steering, CH2
     // throttle, CH3 gyro, CH4..CH8 AUX1..AUX5. A PWM receiver uses CH1 for its steering input, CH2 for

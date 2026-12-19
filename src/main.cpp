@@ -9,8 +9,8 @@
 //   MAJOR a breaking change, e.g. old config.json or profiles no longer load (MINOR and FIX go to 0)
 // The build date comes from tools/build_date.py at build time.
 #define VERSION_MAJOR 1
-#define VERSION_MINOR 20
-#define VERSION_FIX 2
+#define VERSION_MINOR 22
+#define VERSION_FIX 0
 
 #include <Arduino.h>
 #define FASTLED_INTERNAL //Supress FastLED pragma warning
@@ -20,6 +20,7 @@
 #include "ota.h"      // firmware updates over Wi-Fi
 #include "led_rmt.h"  // PixelDrift's own RMT LED driver (ESP32-S3)
 #include "battery.h"  // battery monitor and low-voltage cutoff (BATT_VOLTAGE_LVC)
+#include "boot_info.h"  // why the car started, and the throttle/steering centre kept across restarts
 
 // #define DEBUG_PRINT
 
@@ -430,6 +431,10 @@ int turboTrigger = 50;
 // defaults; the RC page sets them.
 int throttleDeadband = 2;
 int steeringDeadband = 2;
+
+// Measure the throttle and steering centre from the receiver at every power-up (true), or use the
+// centre saved from the last time it was measured (false). The RC page sets it.
+const bool learnCentreAtPowerUp = true;
 
 // #####################################
 // ### END OF USER CONFIGURABLE AREA ###
@@ -1153,16 +1158,25 @@ uint16_t SerialRC_getChannelState(uint8_t channel, uint8_t positions){
 // Throttle and steering neutral for a serial receiver (SBUS / Sanwa), learned from the first good
 // frames like a PWM receiver's (see PwmChannel), so a transmitter whose sticks don't rest exactly
 // half way between the calibrated ends (trim, sub-trim, a 7:3 throttle split) still rests at 0.
-// A reading outside the middle half of the channel's range (a stick held at power-up) isn't
-// trusted: the middle of the range is used at power-up, and the old neutral is kept on a
-// re-measure. It is measured again whenever the RC page saves new ranges (see
+// A reading isn't trusted if it's outside the middle half of the channel's range (a stick held at
+// power-up) or if it moved while it was measured (a thumb on the stick, not a stick at rest). An
+// untrusted reading at power-up falls back to the centre saved from an earlier run (see
+// boot_info.h), or the middle of the range if there isn't one; on a re-measure the old neutral stays.
+// A trusted one is saved. It is measured again whenever the RC page saves new ranges (see
 // SerialRC_checkRangesChanged()), so a new range and its centre always go together without a reboot.
+// After a restart the car didn't ask for (a brownout, crash or watchdog, usually mid-drive with a
+// thumb on the throttle) it isn't measured at all: the saved centre is used straight away
+// (SerialRC_startNeutral()).
 const uint8_t SERIAL_LEARN_FRAMES = 40;   // about 0.3 s of SBUS frames
 struct SerialNeutral {
     uint16_t value     = 0;       // in receiver units, as the receiver sends it; 0 until learned
     uint8_t  learnLeft = SERIAL_LEARN_FRAMES;
     uint32_t learnSum  = 0;
+    uint16_t learnMin  = UINT16_MAX;   // the lowest and highest reading while it's measured
+    uint16_t learnMax  = 0;
     bool     remeasure = false;   // this round was asked for after power-up (keeps the old neutral if untrusted)
+    bool     kept      = false;   // taken from the saved centre after an unexpected restart
+    bool     fromSaved = false;   // taken from the saved centre at power-up (rc.learnCentre off)
 };
 static_assert(STEERING < 2 && THROTTLE < 2, "serialNeutral is indexed by channel");
 SerialNeutral serialNeutral[2];   // [STEERING], [THROTTLE]
@@ -1179,25 +1193,99 @@ bool SerialRC_learning(){
     return serialNeutral[STEERING].learnLeft > 0 || serialNeutral[THROTTLE].learnLeft > 0;
 }
 
+// How far a reading may wander while neutral is measured and still count as a stick at rest:
+// 1/64 of the range (25 SBUS counts, about 3 % of a stick's travel each way). A sprung stick at rest
+// moves a count or two.
+uint16_t SerialRC_steadySpread(uint8_t ch){
+    const uint16_t s = SerialRC_getRange(ch) / 64;
+    return s < 6 ? 6 : s;
+}
+
+// The centre saved for this receiver type from an earlier run, if there is one inside the range
+bool SerialRC_savedNeutral(uint8_t ch, uint16_t& value){
+    uint16_t v = 0;
+    if (!pixeldrift::neutralLoad(rcProtocol, ch == THROTTLE ? 1 : 0, v)) return false;
+    if (v <= pulseMin[ch] || v >= pulseMax[ch]) return false;
+    value = v;
+    return true;
+}
+
 // Takes in the latest good frame's steering and throttle while their neutral is being measured
 void SerialRC_learnNeutral(){
     for (uint8_t ch : {STEERING, THROTTLE}){
         SerialNeutral& n = serialNeutral[ch];
         if (n.learnLeft == 0) continue;
         n.learnSum += rcRaw[ch];
+        if (rcRaw[ch] < n.learnMin) n.learnMin = rcRaw[ch];
+        if (rcRaw[ch] > n.learnMax) n.learnMax = rcRaw[ch];
         if (--n.learnLeft > 0) continue;
         const int avg = n.learnSum / SERIAL_LEARN_FRAMES;
         const int mid = SerialRC_getRangeCenter(ch);
-        const bool trusted = abs(avg - mid) <= SerialRC_getRange(ch) / 4;   // the middle half of the range
-        // Untrusted at power-up: the middle of the range. Untrusted on a re-measure: keep what we had.
-        if (trusted) n.value = avg;
-        else if (!n.remeasure) n.value = 0;
-        Terminal.printf("%s %s neutral %u%s\n", pixeldrift::rcProtocolName(rcProtocol),
-                        ch == THROTTLE ? "throttle" : "steering", SerialRC_neutral(ch), trusted ? "" :
-                        n.remeasure ? " (stick held off centre, kept the old neutral)"
-                                    : " (held off centre at power-up, using the middle of the range)");
+        const bool centred = abs(avg - mid) <= SerialRC_getRange(ch) / 4;   // the middle half of the range
+        const bool steady = n.learnMax - n.learnMin <= SerialRC_steadySpread(ch);
+        const char* why = "";
+        uint16_t saved = 0;
+        if (centred && steady){
+            n.value = avg;
+            pixeldrift::neutralSave(rcProtocol, ch == THROTTLE ? 1 : 0, n.value);
+        }
+        else if (n.remeasure){
+            why = " (stick off centre or moving, kept the old neutral)";
+        }
+        else if (SerialRC_savedNeutral(ch, saved)){
+            n.value = saved;
+            why = " (stick off centre or moving at power-up, using the saved centre)";
+        }
+        else{
+            n.value = 0;
+            why = " (stick off centre or moving at power-up, using the middle of the range)";
+        }
+        n.kept = false;
+        n.fromSaved = false;
+        Terminal.printf("%s %s neutral %u%s (read %d, spread %u)\n", pixeldrift::rcProtocolName(rcProtocol),
+                        ch == THROTTLE ? "throttle" : "steering", unsigned(SerialRC_neutral(ch)), why, avg,
+                        unsigned(n.learnMax - n.learnMin));
         n.remeasure = false;
     }
+}
+
+// Picks how throttle and steering neutral start. Call in setup() after SerialRC_init().
+//  - After a restart the car didn't ask for: the saved centre straight away, instead of measuring it
+//    from frames that may come with a thumb on the throttle.
+//  - With "Learn the centre at power-up" off (config.json rc.learnCentre): the saved centre, or the
+//    middle of the range if none is saved. Nothing is measured.
+//  - Otherwise (and for a channel with nothing saved after a restart) it is measured as usual.
+void SerialRC_startNeutral(){
+    const bool restarted = pixeldrift::bootWasUnexpected();
+    const bool learn = pixeldrift::config.rc.learnCentre;
+    if (!restarted && learn) return;
+    for (uint8_t ch : {STEERING, THROTTLE}){
+        SerialNeutral& n = serialNeutral[ch];
+        uint16_t saved = 0;
+        const char* name = ch == THROTTLE ? "throttle" : "steering";
+        if (SerialRC_savedNeutral(ch, saved)){
+            n.value = saved;
+            n.learnLeft = 0;
+            n.kept = restarted;
+            n.fromSaved = !restarted;
+            Terminal.printf("%s %s neutral %u, %s\n", pixeldrift::rcProtocolName(rcProtocol), name, unsigned(saved),
+                            restarted ? "kept from before the restart" : "the saved centre (learning at power-up is off)");
+        }
+        else if (!learn){
+            n.value = 0;
+            n.learnLeft = 0;
+            Terminal.printf("%s %s neutral %u, the middle of the range (learning at power-up is off, none saved)\n",
+                            pixeldrift::rcProtocolName(rcProtocol), name, unsigned(SerialRC_neutral(ch)));
+        }
+    }
+}
+
+bool SerialRC_neutralKept(){
+    return serialNeutral[STEERING].kept || serialNeutral[THROTTLE].kept;
+}
+
+bool SerialRC_neutralFromSaved(){
+    return serialNeutral[STEERING].fromSaved || serialNeutral[THROTTLE].fromSaved;
 }
 
 // -100..100 % for CH1 (steering) or CH2 (throttle), measured from the learned neutral to the
@@ -1225,6 +1313,8 @@ void SerialRC_remeasureNeutral(){
     for (uint8_t ch : {STEERING, THROTTLE}){
         SerialNeutral& n = serialNeutral[ch];
         n.learnSum  = 0;
+        n.learnMin  = UINT16_MAX;
+        n.learnMax  = 0;
         n.learnLeft = SERIAL_LEARN_FRAMES;
         n.remeasure = true;
     }
@@ -1294,6 +1384,9 @@ static_assert(NUM_PWM_INPUTS == pixeldrift::RC_PWM_INPUTS, "rc.pwmCal has one pa
 const uint16_t PWM_NEUTRAL_US      = 1500;
 const uint16_t PWM_NEUTRAL_MAX_OFF = 100;
 const uint8_t  PWM_LEARN_PULSES    = 25;    // about half a second at 50 Hz
+// How far the filtered pulse may wander while neutral is measured and still count as a stick at rest.
+// A stick at rest reads within a few us after the median filter; a thumb holding a throttle doesn't.
+const uint16_t PWM_STEADY_SPREAD_US = 20;
 
 struct PwmChannel {
     uint32_t lastCount = 0;
@@ -1304,8 +1397,12 @@ struct PwmChannel {
     uint16_t neutralUs = PWM_NEUTRAL_US;
     uint8_t  learnLeft = PWM_LEARN_PULSES;
     uint32_t learnSum  = 0;
+    uint16_t learnMin  = UINT16_MAX;   // the lowest and highest pulse while neutral is measured
+    uint16_t learnMax  = 0;
     uint32_t lastMs    = 0;     // when the last pulse came in
     bool     remeasure = false;   // this round was asked for after power-up (keeps the old neutral if untrusted)
+    bool     kept      = false;   // taken from the saved centre after an unexpected restart
+    bool     fromSaved = false;   // taken from the saved centre at power-up (rc.learnCentre off)
 };
 PwmChannel pwmCh[NUM_PWM_INPUTS];
 gti::PwmRx Pwm_rx;
@@ -1342,6 +1439,16 @@ static uint16_t median3(uint16_t a, uint16_t b, uint16_t c){
     return a > b ? a : b;
 }
 
+// The throttle (PWM_THROTTLE) or steering (PWM_STEERING) centre saved from an earlier run (see
+// boot_info.h), if there is one close enough to 1500 us to be trusted
+bool PwmRC_savedNeutral(uint8_t i, uint16_t& value){
+    uint16_t v = 0;
+    if (!pixeldrift::neutralLoad(rcProtocol, i == PWM_THROTTLE ? 1 : 0, v)) return false;
+    if (abs((int)v - (int)PWM_NEUTRAL_US) > PWM_NEUTRAL_MAX_OFF) return false;
+    value = v;
+    return true;
+}
+
 // Takes in a new pulse on input i, if one has come since the last call. Returns whether one did.
 bool PwmRC_update(uint8_t i){
     const uint8_t wire = pwmWireOf(i);
@@ -1362,22 +1469,68 @@ bool PwmRC_update(uint8_t i){
     c.us = median3(c.hist[0], c.hist[1], c.hist[2]);
     if (c.learnLeft > 0){
         c.learnSum += c.us;
+        if (c.us < c.learnMin) c.learnMin = c.us;
+        if (c.us > c.learnMax) c.learnMax = c.us;
         if (--c.learnLeft == 0){
             const uint16_t avg = c.learnSum / PWM_LEARN_PULSES;
-            const bool trusted = abs((int)avg - (int)PWM_NEUTRAL_US) <= PWM_NEUTRAL_MAX_OFF;
-            // Untrusted at power-up: 1500. Untrusted on a later re-measure: keep what we had.
-            if (trusted) c.neutralUs = avg;
-            else if (!c.remeasure) c.neutralUs = PWM_NEUTRAL_US;
-            if (i == PWM_THROTTLE || i == PWM_STEERING){
-                Terminal.printf("PWM %s neutral %u us%s\n", i == PWM_THROTTLE ? "throttle" : "steering",
-                                c.neutralUs, trusted ? "" :
-                                c.remeasure ? " (stick held off centre, kept the old neutral)"
-                                            : " (held off centre at power-up, using 1500)");
+            const bool centred = abs((int)avg - (int)PWM_NEUTRAL_US) <= PWM_NEUTRAL_MAX_OFF;
+            const bool steady = c.learnMax - c.learnMin <= PWM_STEADY_SPREAD_US;
+            const bool stick = i == PWM_THROTTLE || i == PWM_STEERING;
+            const char* why = "";
+            uint16_t saved = 0;
+            // Untrusted at power-up: the saved centre, or 1500. Untrusted on a later re-measure: keep what we had.
+            if (centred && steady){
+                c.neutralUs = avg;
+                if (stick) pixeldrift::neutralSave(rcProtocol, i == PWM_THROTTLE ? 1 : 0, avg);
+            }
+            else if (c.remeasure){
+                why = " (stick off centre or moving, kept the old neutral)";
+            }
+            else if (stick && PwmRC_savedNeutral(i, saved)){
+                c.neutralUs = saved;
+                why = " (stick off centre or moving at power-up, using the saved centre)";
+            }
+            else{
+                c.neutralUs = PWM_NEUTRAL_US;
+                why = " (stick off centre or moving at power-up, using 1500)";
+            }
+            c.kept = false;
+            c.fromSaved = false;
+            if (stick){
+                Terminal.printf("PWM %s neutral %u us%s (read %u, spread %u)\n", i == PWM_THROTTLE ? "throttle" : "steering",
+                                unsigned(c.neutralUs), why, unsigned(avg), unsigned(c.learnMax - c.learnMin));
             }
             c.remeasure = false;
         }
     }
     return true;
+}
+
+// Picks how throttle and steering neutral start, as SerialRC_startNeutral() does for a serial
+// receiver: the saved centre after an unexpected restart, the saved centre (or 1500 us) with learning
+// at power-up off, otherwise measured. Call in setup() after PwmRC_init().
+void PwmRC_startNeutral(){
+    const bool restarted = pixeldrift::bootWasUnexpected();
+    const bool learn = pixeldrift::config.rc.learnCentre;
+    if (!restarted && learn) return;
+    for (uint8_t i : {PWM_THROTTLE, PWM_STEERING}){
+        PwmChannel& c = pwmCh[i];
+        uint16_t saved = 0;
+        const char* name = i == PWM_THROTTLE ? "throttle" : "steering";
+        if (PwmRC_savedNeutral(i, saved)){
+            c.neutralUs = saved;
+            c.learnLeft = 0;
+            c.kept = restarted;
+            c.fromSaved = !restarted;
+            Terminal.printf("PWM %s neutral %u us, %s\n", name, unsigned(saved),
+                            restarted ? "kept from before the restart" : "the saved centre (learning at power-up is off)");
+        }
+        else if (!learn){
+            c.neutralUs = PWM_NEUTRAL_US;
+            c.learnLeft = 0;
+            Terminal.printf("PWM %s neutral %u us (learning at power-up is off, none saved)\n", name, unsigned(PWM_NEUTRAL_US));
+        }
+    }
 }
 
 // -100..100 % from a pulse, measured from the learned neutral to the input's calibrated
@@ -1429,6 +1582,8 @@ void PwmRC_remeasureNeutral(){
     for (uint8_t i : {PWM_THROTTLE, PWM_STEERING}){
         PwmChannel& c = pwmCh[i];
         c.learnSum  = 0;
+        c.learnMin  = UINT16_MAX;
+        c.learnMax  = 0;
         c.learnLeft = PWM_LEARN_PULSES;
         c.remeasure = true;
     }
@@ -2603,6 +2758,7 @@ void pixeldrift::configBuildDefaults(pixeldrift::Config& cfg){
     cfg.rc.channels = NUM_RC_CHANNELS;
     cfg.rc.throttleDeadband = throttleDeadband;
     cfg.rc.steeringDeadband = steeringDeadband;
+    cfg.rc.learnCentre = learnCentreAtPowerUp;
     const uint16_t lows[MAX_RC_CHANNELS]  = {chan1low, chan2low, chan3low, chan4low, chan5low, chan6low, chan7low, chan8low};
     const uint16_t highs[MAX_RC_CHANNELS] = {chan1hi,  chan2hi,  chan3hi,  chan4hi,  chan5hi,  chan6hi,  chan7hi,  chan8hi};
     const bool reversed[MAX_RC_CHANNELS] = {chan1reverse, chan2reverse, chan3reverse, chan4reverse,
@@ -3246,6 +3402,13 @@ void webStatus(JsonObject out){
     out["version"] = FIRMWARE_VERSION;  // "MAJOR.MINOR.FIX"
     out["buildDate"] = BUILD_DATE;      // "DD.MM.YYYY"
     out["boot"] = pixeldrift::otaBootId();   // changes at every boot, so the page can spot a restart
+    // Why the car started this time, and the restarts it didn't ask for (brownout, crash, watchdog)
+    // counted since the Setup page last cleared them, with the last one's reason
+    out["startedBy"] = pixeldrift::resetReasonName(pixeldrift::bootReason());
+    out["unexpectedRestarts"] = pixeldrift::unexpectedRestarts();
+    if (pixeldrift::unexpectedRestarts() > 0){
+        out["lastUnexpectedRestart"] = pixeldrift::resetReasonName(pixeldrift::lastUnexpectedReason());
+    }
     #if defined (BOARD_SEEED_XIAO_ESP32S3)
         out["board"] = "XIAO ESP32S3";
     #elif defined (BOARD_SEEED_XIAO_ESP32C3)
@@ -3359,6 +3522,8 @@ void webStatus(JsonObject out){
             neutral.add(SerialRC_neutral(STEERING));
             neutral.add(SerialRC_neutral(THROTTLE));
             rc["neutralLearning"] = SerialRC_learning();
+            rc["neutralKept"] = SerialRC_neutralKept();   // kept from before an unexpected restart
+            rc["neutralSaved"] = SerialRC_neutralFromSaved();   // the saved centre at power-up (learning off)
         }
         else{
             // Each input's filtered pulse (throttle, steering, aux 1, aux 2, as rc.pwmCal; 0 until the first),
@@ -3370,6 +3535,8 @@ void webStatus(JsonObject out){
                 if (i == PWM_THROTTLE || i == PWM_STEERING) neutral.add(pwmCh[i].neutralUs);
             }
             rc["capture"] = Pwm_rx.method();
+            rc["neutralKept"] = pwmCh[PWM_THROTTLE].kept || pwmCh[PWM_STEERING].kept;   // kept from before an unexpected restart
+            rc["neutralSaved"] = pwmCh[PWM_THROTTLE].fromSaved || pwmCh[PWM_STEERING].fromSaved;   // saved centre (learning off)
         }
 
         JsonObject car = out["car"].to<JsonObject>();
@@ -3452,6 +3619,7 @@ void setup(){
     Terminal.println("Controller Starting...");
     Terminal.printf("Build Ver %s %s\n", FIRMWARE_VERSION, BUILD_DATE);
 
+    pixeldrift::bootInfoBegin(Terminal);   // why the chip started; counts restarts it didn't ask for
     pixeldrift::otaBegin(Terminal);   // which firmware slot is running; keeps new firmware once it has run a while
     pixeldrift::configSetBoardPins(boardLedPins());  // so config.json's LED pins can be checked
     pixeldrift::configBegin(Terminal);
@@ -3478,11 +3646,13 @@ void setup(){
     rcChannels = rcIsSerial() ? pixeldrift::config.rc.channels : NUM_PWM_WIRES;   // PWM: one per wire
     if (rcIsSerial()){
         SerialRC_init();
+        SerialRC_startNeutral();   // saved centre after a brownout or crash mid-drive, or with learning off
         SerialRC_checkRangesChanged();   // notes the ranges in use at power-up
         delay(500);
     }
     else{
         PwmRC_init();
+        PwmRC_startNeutral();   // saved centre after a brownout or crash mid-drive, or with learning off
         PwmRC_checkRangesChanged();   // notes the ranges in use at power-up
     }
     Terminal.printf("RC init complete: %s, %u channels\n", pixeldrift::rcProtocolName(rcProtocol), rcChannels);

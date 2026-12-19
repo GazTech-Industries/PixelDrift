@@ -83,6 +83,8 @@
 //                        saves and reboots into it and replies {"ok":true,"version":"0.9.0"}
 //                        first. Otherwise 400 {"ok":false,"error":"..."} and nothing changes.
 //   POST /api/rollback   boot the firmware in the other slot ("go back"), and reboot
+//   POST /api/restarts   clears the count of restarts the car didn't ask for (brownout, crash,
+//                        watchdog) that GET /api/status shows as unexpectedRestarts. See boot_info.h.
 
 #include "web.h"
 
@@ -98,6 +100,7 @@
 
 #include "config.h"
 #include "ota.h"
+#include "boot_info.h"
 #include "dns_reply.h"
 #include "ui_index_html.h"     // generated from ui/index.html by tools/embed_ui.py
 #include "ui_welcome_html.h"   // and from ui/welcome.html
@@ -843,6 +846,10 @@ void webBegin(Print& log, WebStatusFiller status) {
     server.on("/api/drive", HTTP_POST, handleDrive);
     server.on("/api/update", HTTP_GET, handleGetUpdate);
     server.on("/api/update", HTTP_POST, handleUpdateDone, nullptr, handleUpdateBody);
+    server.on("/api/restarts", HTTP_POST, [](AsyncWebServerRequest* r) {
+        clearUnexpectedRestarts();
+        r->send(200, "application/json", "{\"ok\":true}");
+    });
     server.on("/api/rollback", HTTP_POST, [](AsyncWebServerRequest* r) {
         if (!otaCanGoBack()) return sendError(r, 400, "There's no other firmware to go back to");
         queueAction(r, ACTION_ROLLBACK);
