@@ -9,8 +9,8 @@
 //   MAJOR a breaking change, e.g. old config.json or profiles no longer load (MINOR and FIX go to 0)
 // The build date comes from tools/build_date.py at build time.
 #define VERSION_MAJOR 1
-#define VERSION_MINOR 20
-#define VERSION_FIX 2
+#define VERSION_MINOR 21
+#define VERSION_FIX 0
 
 #include <Arduino.h>
 #define FASTLED_INTERNAL //Supress FastLED pragma warning
@@ -564,6 +564,15 @@ uint16_t specLedCount = 0;
     constexpr uint8_t ONBOARD_RGB_PIN = pixeldrift::PIN_NONE;   // the XIAOs have no RGB LED
 #endif
 
+// The BOOT button, which turns Wi-Fi back on while it's off (see web.h). It's a strapping pin, so
+// the firmware leaves it alone until Wi-Fi has turned off and never reads it at power-up.
+// PIN_NONE where there's no usable button: the XIAO ESP32C3's (GPIO9) is one of its LED pins.
+#if defined (BOARD_SEEED_XIAO_ESP32S3) || defined (BOARD_ESP32_S3_SUPER_MINI) || defined (BOARD_PIXELDRIVT_REV_1_0)
+    constexpr uint8_t BOOT_BUTTON_PIN = 0;
+#else
+    constexpr uint8_t BOOT_BUTTON_PIN = pixeldrift::PIN_NONE;
+#endif
+
 // The battery voltage divider (see "Battery low-voltage cutoff" in the config area): an ADC1 pin, so
 // it reads with Wi-Fi on, and the divider's resistors (battery to pin, pin to ground)
 #if defined (BATT_VOLTAGE_LVC)
@@ -615,6 +624,8 @@ static_assert(boardHasLedPin(RGB_LED_PIN) && boardHasLedPin(UG_LED_PIN) &&
               boardHasLedPin(RGBW_LED_PIN) && boardHasLedPin(SPEC_LED_PIN) &&
               (!BOARD_HAS_LED_POWER || boardHasLedPin(LEDPWRPIN)),
               "The default LED pins must be in the board's BOARD_LED_PINS list");
+static_assert(BOOT_BUTTON_PIN == pixeldrift::PIN_NONE || !boardHasLedPin(BOOT_BUTTON_PIN),
+              "The BOOT button can't be one of the board's LED pins");
 // LED power switch pin. Held low on the build default pin from power-up, then moved to
 // config.json's pin once that has loaded (in setup()). PIN_NONE = no usable pin, or a board
 // with no switch (LEDpwr() then does nothing).
@@ -3529,8 +3540,9 @@ void setup(){
     Terminal.println("LED init complete...");
 
     // Wi-Fi access point for the settings page: on for config.json's wifi.apWindowS seconds,
-    // and until the page's Done button if a phone joins (see web.h)
-    pixeldrift::webBegin(Terminal, webStatus);
+    // and until the page's Done button if a phone joins. Once it's off, the BOOT button turns it
+    // back on (see web.h).
+    pixeldrift::webBegin(Terminal, webStatus, BOOT_BUTTON_PIN);
 
     // No waiting for the receiver here: until its signal arrives the car counts as stopped
     // (see updateRcSignal()), and the settings page works without one.

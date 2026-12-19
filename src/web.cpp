@@ -36,7 +36,8 @@
 //   GET  /api/board      what the page can choose from: this board's LED pins, the names used
 //                        in config.json for each list, and the limits. "onboardLedPin" is the
 //                        board's own RGB LED's GPIO (left out if it has none). "ledPower" is
-//                        false on a board with no LED power switch
+//                        false on a board with no LED power switch. "wifiButtonPin" is the GPIO
+//                        of the BOOT button that turns Wi-Fi back on (left out if there is none)
 //   POST /api/reboot     save (if needed) and restart
 //   POST /api/reset      factory reset: rebuild config.json from main.cpp's defaults, restart.
 //                        Saved profiles are kept.
@@ -114,6 +115,7 @@ constexpr const char* PASSWORD_MASK = "********";
 constexpr uint32_t SAVE_DELAY_MS     = 1000;   // save this long after the last change
 constexpr uint32_t ACTION_DELAY_MS   = 500;    // let the reply reach the phone before Wi-Fi goes
 constexpr uint32_t STATION_POLL_MS   = 250;    // how often to check for a phone during the window
+constexpr uint32_t WIFI_BUTTON_MS    = 50;     // the BOOT button must stay up, or down, this long to count
 constexpr size_t   MAX_POST_BYTES    = 16384;  // a full config.json is about 7 KB with 64 lamps
 // The access point's transmit power. Many ESP32-S3 / C3 SuperMini boards can't transmit at full
 // power (a poorly matched chip antenna and a small 3.3 V regulator), and the access point never
@@ -191,6 +193,13 @@ uint32_t lastStationPollMs = 0;
 uint8_t stations = 0;   // phones (or laptops) joined to the access point at the last check
 uint32_t lastLiveMs = 0;
 uint32_t liveBehindMs = 0;   // when the pages on /api/live fell behind, 0 while they keep up
+// The BOOT button turns Wi-Fi back on, but only while it's off (see webBegin). The pin is left
+// alone until Wi-Fi first turns off, and a press only counts once the button has been seen up,
+// so a button held through power-up (or still held from before) does nothing.
+uint8_t  wifiButtonPin = PIN_NONE;
+bool     wifiButtonDown = true;      // as last read; starts down, so it has to be seen up first
+bool     wifiButtonArmed = false;    // seen up for WIFI_BUTTON_MS since Wi-Fi went off
+uint32_t wifiButtonChangedMs = 0;
 char     apSsid[WIFI_SSID_LEN] = "";
 char     chipSuffix[WIFI_SUFFIX_LEN] = "";   // the Wi-Fi name end used when none is set: 4 hex digits of the MAC
 
@@ -414,6 +423,7 @@ void handleIdentify(AsyncWebServerRequest* request, JsonVariant& json) {
 void handleBoard(AsyncWebServerRequest* request) {
     JsonDocument doc;
     configDescribe(doc.to<JsonObject>());
+    if (wifiButtonPin != PIN_NONE) doc["wifiButtonPin"] = wifiButtonPin;   // the BOOT button (see webBegin)
     sendJson(request, 200, doc);
 }
 
@@ -700,6 +710,36 @@ void startDns() {
     if (!dns.listen(DNS_PORT_NUMBER)) logOut->println("[wifi] couldn't start the DNS server");
 }
 
+// Start watching the BOOT button: called when Wi-Fi turns off, never at power-up. The chip
+// reads its boot mode from this pin at reset only, so using it as an input afterwards is safe.
+void watchWifiButton() {
+    if (wifiButtonPin == PIN_NONE) return;
+    pinMode(wifiButtonPin, INPUT_PULLUP);
+    wifiButtonDown = true;
+    wifiButtonArmed = false;
+    wifiButtonChangedMs = millis();
+}
+
+// True once for each press of the BOOT button, after it has been seen up. Only called while
+// Wi-Fi is off.
+bool wifiButtonPressed(uint32_t now) {
+    if (wifiButtonPin == PIN_NONE) return false;
+    const bool down = digitalRead(wifiButtonPin) == LOW;
+    if (down != wifiButtonDown) {
+        wifiButtonDown = down;
+        wifiButtonChangedMs = now;
+        return false;
+    }
+    if (now - wifiButtonChangedMs < WIFI_BUTTON_MS) return false;
+    if (!down) {
+        wifiButtonArmed = true;
+        return false;
+    }
+    if (!wifiButtonArmed) return false;
+    wifiButtonArmed = false;
+    return true;
+}
+
 void wifiOff(const char* why) {
     live.close();
     server.end();
@@ -715,7 +755,8 @@ void wifiOff(const char* why) {
     previewColour = NO_COLOUR;
     orderTestOutput = NO_OUTPUT;
     previewUg = NUM_UG_FX;
-    logOut->printf("[wifi] %s, Wi-Fi off\n", why);
+    watchWifiButton();
+    logOut->printf("[wifi] %s, Wi-Fi off%s\n", why, wifiButtonPin != PIN_NONE ? " (press BOOT to turn it back on)" : "");
 }
 
 // Copy a change from the page into `config`. Returns true if there was one.
@@ -785,23 +826,9 @@ void runAction(uint8_t a) {
     }
 }
 
-}  // namespace
-
-void webBegin(Print& log, WebStatusFiller status) {
-    logOut = &log;
-    statusFiller = status;
-    lock = xSemaphoreCreateMutex();
-    bootConfig = config;
-    uint8_t mac[6];
-    esp_read_mac(mac, ESP_MAC_WIFI_SOFTAP);
-    snprintf(chipSuffix, sizeof chipSuffix, "%02X%02X", mac[4], mac[5]);
-
-    if (driveAfterRestart == DRIVE_MAGIC) {
-        driveAfterRestart = 0;
-        logOut->println("[wifi] restarted to drive with new settings, so Wi-Fi stays off until a power cycle");
-        return;
-    }
-
+// Opens the access point and starts the web and DNS servers, with the join window from
+// config.json. At power-up, and when the BOOT button is pressed while Wi-Fi is off.
+bool startWifi(const char* why) {
     // Always "PixelDrift-" + the end set on the Setup page, or the chip's own 4 hex digits
     snprintf(apSsid, sizeof apSsid, WIFI_SSID_PREFIX "%s", config.wifi.suffix[0] != '\0' ? config.wifi.suffix : chipSuffix);
     const bool open = config.wifi.password[0] == '\0';
@@ -814,11 +841,40 @@ void webBegin(Print& log, WebStatusFiller status) {
     if (!WiFi.softAP(apSsid, open ? nullptr : config.wifi.password)) {
         logOut->println("[wifi] couldn't start the access point");
         WiFi.mode(WIFI_OFF);
-        return;
+        watchWifiButton();   // so the button can try again
+        return false;
     }
     WiFi.setTxPower(AP_TX_POWER);   // see AP_TX_POWER
     startDns();
+    server.begin();   // the routes stay registered while the server is stopped (webBegin)
 
+    const uint32_t now = millis();
+    apStartMs = now;
+    apWindowMs = uint32_t(config.wifi.apWindowS) * 1000;
+    lastStationPollMs = now;
+    stations = 0;
+    liveBehindMs = 0;
+    wifiState = WIFI_STATE_WINDOW;
+    logOut->printf("[wifi] %s: access point \"%s\" (%s) at %s, channel %u, %.1f dBm, %u s to join\n", why, apSsid,
+                   open ? "open" : "password", WiFi.softAPIP().toString().c_str(), unsigned(WiFi.channel()),
+                   int(WiFi.getTxPower()) / 4.0f, config.wifi.apWindowS);
+    return true;
+}
+
+}  // namespace
+
+void webBegin(Print& log, WebStatusFiller status, uint8_t bootButtonPin) {
+    logOut = &log;
+    statusFiller = status;
+    wifiButtonPin = bootButtonPin;
+    lock = xSemaphoreCreateMutex();
+    bootConfig = config;
+    uint8_t mac[6];
+    esp_read_mac(mac, ESP_MAC_WIFI_SOFTAP);
+    snprintf(chipSuffix, sizeof chipSuffix, "%02X%02X", mac[4], mac[5]);
+
+    // The routes are registered once. server.begin() / end() start and stop the server as Wi-Fi
+    // turns on and off (startWifi / wifiOff).
     server.on("/", HTTP_GET | HTTP_HEAD, handleWelcome);
     server.on("/settings", HTTP_GET | HTTP_HEAD, handleIndex);
     server.on("/manifest.webmanifest", HTTP_GET | HTTP_HEAD, handleManifest);
@@ -858,19 +914,24 @@ void webBegin(Print& log, WebStatusFiller status) {
     server.on("/wpad.dat", HTTP_GET, [](AsyncWebServerRequest* r) { r->send(404); });
     server.on("/success.txt", HTTP_GET, [](AsyncWebServerRequest* r) { r->send(200); });
     server.onNotFound(handleNotFound);
-    server.begin();
 
-    apStartMs = millis();
-    apWindowMs = uint32_t(config.wifi.apWindowS) * 1000;
-    wifiState = WIFI_STATE_WINDOW;
-    logOut->printf("[wifi] access point \"%s\" (%s) at %s, channel %u, %.1f dBm, %u s to join\n", apSsid,
-                   open ? "open" : "password", WiFi.softAPIP().toString().c_str(), unsigned(WiFi.channel()),
-                   int(WiFi.getTxPower()) / 4.0f, config.wifi.apWindowS);
+    if (driveAfterRestart == DRIVE_MAGIC) {
+        driveAfterRestart = 0;
+        watchWifiButton();
+        logOut->printf("[wifi] restarted to drive with new settings, so Wi-Fi stays off until a power cycle%s\n",
+                       wifiButtonPin != PIN_NONE ? " or the BOOT button" : "");
+        return;
+    }
+    startWifi("power-up");
 }
 
 bool webLoop() {
-    if (wifiState == WIFI_STATE_OFF) return false;
     const uint32_t now = millis();
+    if (wifiState == WIFI_STATE_OFF) {
+        // The BOOT button turns Wi-Fi back on, as at power-up (join window, then config mode)
+        if (wifiButtonPressed(now)) startWifi("BOOT button pressed");
+        return false;
+    }
 
     // Checked in config mode too, for the status LED (phone joined, or Wi-Fi on with nobody there)
     const bool polled = now - lastStationPollMs >= STATION_POLL_MS;
