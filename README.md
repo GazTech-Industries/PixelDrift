@@ -328,7 +328,7 @@ underglow, whatever the switch says, while the screen is open. See [Underglow](#
 ### RC
 
 - **Receiver**: type (SBUS, Sanwa SSL, PWM) and channel count. Takes effect after a reboot.
-- **Deadband**: throttle and steering, 0 to 30 % of travel.
+- **Centre and deadband**: **Learn the centre at power-up** (on by default; off uses the saved centre, from v1.22.0), and the deadband for throttle and steering, 0 to 30 % of travel.
 - **Channel ranges**: live bars for each channel. **Learn ranges from the transmitter**: move every
   stick, trigger, wheel and switch to both ends, then **Save ranges**. Works for SBUS and Sanwa
   channels and for the PWM inputs. Let go of the sticks before pressing Save: throttle and steering
@@ -451,6 +451,12 @@ thumb is usually still on the throttle. Before v1.22.0 a restart at 20 % throttl
 centre: brake lights at rest and idle lights at 20 % throttle until the next power-up. Restarts like
 this are counted across power-ups and shown on the Setup page (Hardware card) with the last one's
 reason, so one that happened with Wi-Fi off still shows afterwards.
+
+**Learn the centre at power-up** (RC page, *Centre and deadband* card, `rc.learnCentre`, from v1.22.0,
+all receivers, on by default): turn it off and the car no longer measures the throttle and steering
+centre at power-up. It uses the centre saved the last time it was measured (the middle of the range,
+or 1500 µs for PWM, if none is saved). Saving ranges on the RC page still measures and saves it.
+Read at power-up, so a change applies from the next one.
 
 **Sanwa SSL** uses the `gti::SslRx` decoder (Sanwa_SSL_Decoder). Each 10-byte frame ends in a checksum, and the decoder only takes a frame whose checksum and
 channel values (500 to 2500 µs) are right, so it doesn't have SBUS's problem: after lost bytes it
@@ -803,7 +809,7 @@ be read is renamed `/config.bad.json` and replaced with the defaults. Profiles a
 Top-level keys: `ledPowerPin`, `maxBrightness`, `underglowMaxBrightness`, `outputs`
 (`carRgb`, `underglow`, `carRgbw`, `spectator`: `pin`, `chip`, `order`, `count`), `colours`
 (`[h, s, v]` per slot), `lamps` (`name`, `type`, `run`, `fn`, `dark`, optional `pos`), `features`,
-`timings`, `rc` (`protocol`, `channels`, `cal`, `pwmCal`, `deadband`, `reverse`, `aux`), `underglow`
+`timings`, `rc` (`protocol`, `channels`, `cal`, `pwmCal`, `deadband`, `learnCentre`, `reverse`, `aux`), `underglow`
 (`switch`: the effect for positions 1 to 9, `noSwitch`, `brightness`, `speed`, `knob`: `hue` or `brightness`), `wifi` (`suffix`,
 `password`, `apWindowS`; an older `ssid` is read once and turned into `suffix`), `page` (`menu`), `power`,
 `statusLed` (`brightness`), `onboardLed` (`status`, `order`; kept with the board), `ledDriver` and `profile`. The *Advanced* card shows the whole file.

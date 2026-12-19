@@ -321,9 +321,10 @@ body.menutop #toast{bottom:calc(24px + env(safe-area-inset-bottom))}
     <p class="hint" id="rxLink" hidden></p>
   </div>
   <div class="card" id="dbCard" hidden>
-    <h2>Deadband</h2>
+    <h2>Centre and deadband</h2>
+    <div id="learnCentre"></div>
     <div class="grid2" id="deadband"></div>
-    <p class="hint">How far either side of neutral still counts as centred. Raise it if the car shows braking, driving
+    <p class="hint">Deadband: how far either side of neutral still counts as centred. Raise it if the car shows braking, driving
       or turning with the sticks let go. Lower it if small stick moves don't register.</p>
   </div>
   <div class="card" id="noRc" hidden><p class="hint">This firmware doesn't read a receiver (it's built for an LED or input test).</p></div>
@@ -1649,6 +1650,7 @@ function renderRc() {
   $("pwmCard").hidden = !rc || !!rc.raw;
   $("dbCard").hidden = !rc;
   if (rc && !$("deadband").contains(document.activeElement)) renderDeadband();
+  if (rc && !$("learnCentre").contains(document.activeElement)) renderLearnCentre();
   $("revCard").hidden = !rc;
   if (rc) renderReverse(rc);
   // A PWM receiver's CH3 and CH4 are AUX1 and AUX2 (a two-wire board's second wire, when set to Aux 1, is AUX1)
@@ -1733,6 +1735,17 @@ function renderDeadband() {
   $("deadband").replaceChildren(field("Throttle (%)", input("throttle")), field("Steering (%)", input("steering")));
 }
 
+// Learn the throttle and steering centre at power-up (rc.learnCentre). Off: the car uses the centre saved
+// the last time it was measured. Read at power-up, so a change shows from the next one.
+function renderLearnCentre() {
+  const on = cfg.rc.learnCentre !== false;
+  $("learnCentre").replaceChildren(switchRow("Learn the centre at power-up",
+    on ? "Measured from the first half second after power-up, so leave the sticks centred."
+       : "Uses the centre saved the last time it was measured (middle of the range if none). " +
+         "Saving ranges below still measures it. Applies from the next power-up.",
+    on, v => { change({rc: {learnCentre: v}}); renderLearnCentre(); }));
+}
+
 // Which channels can be reversed, as [rc.reverse index, name]: a serial receiver's channels, or a PWM
 // receiver's four inputs. Its CH3 / CH4 are AUX1 / AUX2, so they use AUX1's and AUX2's switches.
 // A two-wire board: throttle and whichever the second wire is.
@@ -1813,6 +1826,7 @@ function updateRc() {
     ? "Measuring the throttle and steering centre, keep the sticks still"
     : "Centre: steering " + rc.neutral[0] + ", throttle " + rc.neutral[1] + (rc.neutralKept
       ? ", kept from before the car restarted on its own."
+      : rc.neutralSaved ? ", the saved centre (learning at power-up is off). Saving ranges measures it again."
       : ". Measured as the receiver starts and when ranges are saved, so leave the sticks centred at power-up.");
   const cs = calSpec(rc);
   if (!cs) return;
