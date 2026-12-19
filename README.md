@@ -386,7 +386,7 @@ underglow, whatever the switch says, while the screen is open. See [Underglow](#
   `pixeldrift-config.json`); **Import** loads one back. The Wi-Fi password is never exported.
 - **Advanced**: edit `config.json` directly.
 - **Hardware** (the controller board, e.g. ESP32-S3 SuperMini) and **Firmware**: the running version
-  and build date, and (from v0.9.0) updates over Wi-Fi. From v1.21.0, if the car has restarted on its own
+  and build date, and (from v0.9.0) updates over Wi-Fi. From v1.22.0, if the car has restarted on its own
   (brownout, crash, watchdog), how many times and why the last one happened, with **Clear**.
 - **Reboot** and **Factory reset** (rebuilds the settings from `main.cpp`'s defaults; profiles are
   kept).
@@ -440,14 +440,14 @@ receiver's: from the first 40 good frames after power-up, and again whenever new
 on the RC page. Throttle and steering are measured from that neutral to each calibrated end, so a
 transmitter whose sticks don't rest exactly half way between the ends (trim, sub-trim, a 7:3
 throttle split) still reads 0 at rest. A reading outside the middle half of the range (a stick
-held), or one that moves while it's measured (a thumb on the stick, from v1.21.0), isn't trusted: at
+held), or one that moves while it's measured (a thumb on the stick, from v1.22.0), isn't trusted: at
 power-up the centre saved from an earlier run is used (the middle of the range if there isn't one),
 and on a re-measure the old neutral is kept. Before v1.13.7 the centre was always the middle of the range.
 
-**Restarts mid-drive** (from v1.21.0, all receivers): each trusted throttle and steering centre is
+**Restarts mid-drive** (from v1.22.0, all receivers): each trusted throttle and steering centre is
 saved in NVS. If the car restarts on its own (a brownout when the battery sags, a crash or a
 watchdog), it uses the saved centre straight away instead of measuring it again, because the driver's
-thumb is usually still on the throttle. Before v1.21.0 a restart at 20 % throttle made 20 % the new
+thumb is usually still on the throttle. Before v1.22.0 a restart at 20 % throttle made 20 % the new
 centre: brake lights at rest and idle lights at 20 % throttle until the next power-up. Restarts like
 this are counted across power-ups and shown on the Setup page (Hardware card) with the last one's
 reason, so one that happened with Wi-Fi off still shows afterwards.
@@ -821,7 +821,7 @@ The page talks to the car over a small JSON API (documented at the top of `src/w
 | `POST /api/preview` | Lights-on preview, colour preview, colour-order test, underglow effect preview |
 | `POST /api/identify` | Flash one lamp, or each lamp in turn |
 | `POST /api/exit`, `/api/reboot`, `/api/reset` | Done, reboot, factory reset |
-| `POST /api/restarts` | Clear the count of restarts the car didn't ask for (`unexpectedRestarts` in `/api/status`, v1.21.0+) |
+| `POST /api/restarts` | Clear the count of restarts the car didn't ask for (`unexpectedRestarts` in `/api/status`, v1.22.0+) |
 | `GET /api/update`, `POST /api/update`, `POST /api/rollback` | Firmware update over Wi-Fi (v0.9.0+) |
 
 ---
@@ -862,7 +862,7 @@ The serial log runs at 115200 baud over the board's USB port.
 | Brake, reverse or hazards misbehave with the sticks centred | Raise the throttle deadband; learn the channel ranges |
 | Turn signals on the wrong side, or steering / throttle / a switch backwards | *RC > Reverse channels*: reverse that channel |
 | Throttle or steering off-centre at power-up | Leave the sticks centred for the first half second after power-up. Saving learned ranges on the RC page measures the centre again |
-| Throttle centre moved mid-run (brake lights at rest, idle lights part-way up the throttle) | The car probably restarted on its own while driving: see *Setup > Hardware* for the count and reason. From v1.21.0 the centre is kept through such a restart. A brownout points at the supply (battery sag, BEC, wiring) |
+| Throttle centre moved mid-run (brake lights at rest, idle lights part-way up the throttle) | The car probably restarted on its own while driving: see *Setup > Hardware* for the count and reason. From v1.22.0 the centre is kept through such a restart. A brownout points at the supply (battery sag, BEC, wiring) |
 | "No receiver signal" | Check the receiver type and wiring (serial RX pin or GPIO 5/6/7) and that the transmitter is bound. The line under it on the RC screen says whether anything arrives on the RX pin |
 | RC readings stuck low, no "No receiver signal" | Firmware before v1.0.1 could lock onto the wrong byte of the SBUS stream after a settings save (see [SBUS](#receivers)); reboot, and update. On v1.0.1, check the line under the receiver type on the RC screen and the receiver's failsafe setting |
 | Android won't install the app | See [Home-screen app](#home-screen-app) |
