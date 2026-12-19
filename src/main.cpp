@@ -9,7 +9,7 @@
 //   MAJOR a breaking change, e.g. old config.json or profiles no longer load (MINOR and FIX go to 0)
 // The build date comes from tools/build_date.py at build time.
 #define VERSION_MAJOR 1
-#define VERSION_MINOR 21
+#define VERSION_MINOR 23
 #define VERSION_FIX 0
 
 #include <Arduino.h>
