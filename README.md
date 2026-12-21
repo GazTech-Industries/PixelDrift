@@ -20,7 +20,7 @@ PixelDrift is an addressable LED lighting controller for RC drift cars.
 
 
 ### As a very condensed overview: 
-  A small microcontroller (ESP32-S3) reads the car's receiver signals (SBUS, Sanwa SSL or
+  A small microcontroller (ESP32-S3) reads the car's receiver signals (SBUS, iBUS (from v1.24.0), Sanwa SSL or
   PWM) and drives addressable LEDs for the headlights, sidelights, brake, reverse and turn lights,
   the exhaust flame, underglow and a spectator (FD) light bar. 
 
