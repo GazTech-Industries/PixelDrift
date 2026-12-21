@@ -21,7 +21,7 @@
 #   bootloader.bin, partitions.bin, boot_app0.bin  the separate parts, if you'd rather flash those
 #   firmware-info.json    which board and version the files are (used by the publish job)
 #
-# Receiver libraries (SBUS, Sanwa SSL, RC PWM): platformio.ini pulls them from the public
+# Receiver libraries (SBUS, Sanwa SSL, iBUS, RC PWM): platformio.ini pulls them from the public
 # GazTech-Industries repos by git URL in lib_deps, so the build needs no extra checkout or secret.
 
 name: Build firmware

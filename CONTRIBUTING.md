@@ -46,8 +46,8 @@ Markdown files), and by hand from the Actions tab. A PR shows one check per boar
   into `firmware/<board>/`, named with the version, and updates `firmware/README.md`. Pull before
   pushing to `main`, as the bot commit lands a few minutes after yours. Don't edit
   `firmware/` by hand; old builds are in its git history.
-- **Receiver libraries:** SBUS, Sanwa SSL and RC PWM decoding live in their own public repos under
-  GazTech-Industries (`SBUS_decoder`, `Sanwa_SSL_Decoder`, `RC_PWM_Decoder`). `platformio.ini` pulls
+- **Receiver libraries:** SBUS, Sanwa SSL, iBUS and RC PWM decoding live in their own public repos under
+  GazTech-Industries (`SBUS_decoder`, `Sanwa_SSL_Decoder`, `IBUS_Decoder`, `RC_PWM_Decoder`). `platformio.ini` pulls
   them by git URL in `lib_deps`, so CI and laptops need nothing extra. A change to a decoder goes in
   its library repo first: bump `version` in its library.json and library.properties, and merging
   that tags `vX.Y.Z` automatically. Then a PixelDrift PR moves the `#vX.Y.Z` tag here.
