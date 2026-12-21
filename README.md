@@ -4,21 +4,40 @@
 
 # PixelDrift
 
-Lighting controller for RC drift cars. An ESP32-S3 reads the car's receiver (SBUS, Sanwa SSL or
-PWM) and drives addressable LEDs for the headlights, sidelights, brake, reverse and turn lights,
-the exhaust flame, underglow and a spectator light bar. Everything is set up from a phone: the car
-opens its own Wi-Fi network at power-up and serves a settings page at **http://192.168.4.1**, in
-the spirit of WLED, but built into this firmware.
+PixelDrift is an addressable LED lighting controller for RC drift cars. 
 
-The [history](#history) section says where the code came from.
+### PixelDrift is for you if:
+  - You want to be able to control colour, brightness and effects of your car's lights
+  - You would like an exahust that reacts to your throttle input
+  - You like the idea of working brake and reverse lights
+  - You want to run underglow with cool effects 
+  - You are happy to undertake some soldering to connect the LED's together
+  - You don't have any code experience and want a controller you can customise from your phone
 
-- [Features](#features)
+### PixelDrift is not for you if: 
+  - You want to use standard LED lights
+  - You don't have the ability to solder - there is currently no pre-made kit. 
+
+
+### As a very condensed overview: 
+  A small microcontroller (ESP32-S3) reads the car's receiver signals (SBUS, iBUS, Sanwa SSL or
+  PWM) and drives addressable LEDs for the headlights, sidelights, brake, reverse and turn lights,
+  the exhaust flame, underglow and a spectator (FD) light bar. 
+
+  Everything is set up from a phone: the car opens its own Wi-Fi network at power-up and serves 
+  a settings page at **http://192.168.4.1**.
+
+---
+
 - [Getting started](#getting-started)
+- [Features](#features)
+- [Light Installation tips](#light-installation-tips)
 - [The web page](#the-web-page)
 - [Receivers](#receivers)
 - [Hardware and wiring](#hardware-and-wiring)
 - [Building the firmware](#building-the-firmware)
 - [Installing and updating firmware](#installing-and-updating-firmware)
+- [DIY Hardware](#diy-hardware)
 - [Version numbers](#version-numbers)
 - [Settings file and API](#settings-file-and-api)
 - [Developer switches in main.cpp](#developer-switches-in-maincpp)
@@ -31,6 +50,162 @@ The [history](#history) section says where the code came from.
 [Full documenation](https://pixeldrift-docs-56399819-docs.gitdoc.ai/documentation)
 ---
 
+## Getting started
+
+This project is designed to work with addressible LED lights. As a breif overview, the steps you will
+need to take to get this to a functioning lighting setup are: 
+
+### 1. Install the firmware
+
+- **Install the firmware and configure the controller**
+  The firmware should be pre-installed on the controller. If not, follow the instructions [Installing and updating firmware](#installing-and-updating-firmware). 
+  Once the firmware is loaded, join the car's Wi-Fi, open **http://192.168.4.1**, setup the options you would like to use. 
+
+- **Updates (over Wi-Fi):** once the car runs PixelDrift, download the board's app file
+  (`pixeldrift-<board>-v<version>.bin`, not the `-factory` one) from
+  [Releases](https://github.com/GazTech-Industries/PixelDrift/releases), then on the car's page go to
+  *Setup > Firmware*, **Choose firmware.bin...** and **Install**. Settings and profiles are kept.
+
+- **First install (over USB):** open the
+  **[PixelDrift install page](https://gaztech-industries.github.io/PixelDrift/)** in **Chrome or
+  Edge** on a computer (other browsers can't talk to USB devices). Pick your board, plug it in and
+  press **Install**. If the board doesn't show up, hold **BOOT** and press **RESET** to put it in
+  download mode.
+  - **ESP32-S3 SuperMini**: a bare SuperMini wired by hand.
+  - **PixelDrift PCB rev 1.0**: a SuperMini on the PixelDrift carrier board.
+
+  Both are ESP32-S3s, so the page can't tell them apart: pick the one you have.
+
+More in [Installing and updating firmware](#installing-and-updating-firmware).
+
+### 2. Plan the LED's
+
+- **Plan the Installation of LEDs into the Car**
+  There are a number of different style LED's that can be installed, such as small single LED PCB's, single 5mm LED's, multi LED strips. 
+  It is a good idea to plan the installation before you go ahead - and PixelDrift can help you with that. Load the firmware, load a lighting
+  preset, and have a look at the lamp order. This will help you plan which LED's you want and where to place them. 
+
+- **Connect to the controller**
+  To allow you to plan, you can power the controller via it's USB port - either from a computer, a phone charger, or a battery bank. 
+  **Note - LED's are not powered from the USB port so they will not light until the unit is powered by a battery**
+  Connect to the controllers WiFi and go to the settings page at **http://192.168.4.1**.
+
+- **Set up the LED outputs (Setup screen)**
+  Under **LED outputs**, set each output's **pin**, **LED count** and **chipset**: Car strip RGBW part,
+  Car strip RGB part, Underglow and Spectator lights (an output you don't use can have 0 LEDs or be
+  **Unassigned**). On the PixelDrift PCB the pins are named after their place on the J17 socket. Pins,
+  counts and chipsets need a reboot.   
+
+- **Lay out the lamps (Lamps screen)**
+  The lamp list runs in strip order, starting at the controller: one lamp per LED. Start from a
+  **body-kit preset** (JDM drift, US with side markers or Simple) or build the list yourself, then give
+  each lamp a **type** (headlight, brake light, turn left...) and its colours. Include spare LEDs at the
+  end of the strip as *Other*. Adding or removing lamps needs a reboot. 
+  **The order of the LED's is important. Data is sent to them one after the other**
+
+### 3. Install and connect the LED's
+
+- **Install LEDs into the Car**
+  There are a number of different style LED's that can be installed, such as small single LED PCB's, single 5mm LED's, multi LED strips. 
+  These will need wiring with a +5V, Data and Ground. See [Light Installation tips](#light-installation-tips) for instrcutions. 
+
+- **Connect the LEDs to the controller**
+  If you have a offical version of PixelDrift hardware, you will need to solder the LED harness to the LED's, then plug into the controller.
+  We recommend the use of a magnetic connector to provide the connection between the controller and the body. STL's to fit chassis are included 
+  in this repo.  
+  For DIY setups, refer to [DIY Hardware](#diy-hardware)
+
+- **Connect the RX to the controller**
+  You will need to provide a signal from your reciever to enable PixelDrift to work correctly. At a minimum, a throttle signal is required.
+  The use of RC serial protocols allows up to 8 channels over a single wire and these can be assigned to control switching lights on and off, 
+  changing colours, flashing high beams, etc. 
+
+- **Connect the controller to the main battery pack**
+  PixelDrift is designed to work with a 2S to 4S lipo.
+  It has been designed to connect directly to the battery - so that the power delivered by your ESC to your RX / Gyro / Servo is not affected.  
+  As with ESC's, this is not polarity protected. Connecting this backwards will result in the release of the magic smoke - without it, the
+  board will not work. 
+
+
+### 4. Connect to the car
+
+1. Power the car. Within **2 minutes** (*Seconds to join after power-up*, 120 s by default), join
+   its Wi-Fi from a phone: **PixelDrift-XXXX**, where the last four characters come from the
+   board's MAC address. It's an open network until you set a password.
+2. Open **http://192.168.4.1**. If the phone asks whether to stay on a network with no internet,
+   say yes. If the page doesn't load, turn mobile data off for a moment.
+3. The **welcome page** shows the build version, **Load and drive** buttons for the two profiles used
+   last, and **Settings**. Tap **Settings**.
+
+If nobody joins within the 2 minutes, Wi-Fi turns off until the next power-up. Once a phone has
+joined, Wi-Fi stays on (and the lights keep running from the receiver) until you press **Done**,
+use a profile button on the welcome page, or power off. There is no idle timeout.
+
+### 5. Test the lamps 
+  The status page will show you where each lamp is currently placed on the body. 
+  The lamps page will show you where each lamp is placed on the strip 
+
+  - **Test the colour order**
+    Run Test the colour order on each output:
+    the page lights it red, then green, asks what you saw and fixes the order for you. See
+    [LED outputs](#led-outputs).
+
+  - **Flash each lamp in strip order**
+    On the Status screen, Flash each lamp in strip order walks along the strip so you can check the wiring and the count. See
+    [Lights](#lights).
+
+  - **Test the IDLE car status**
+    On the Status screen click 'show lights on the car', This will light all the lamps that are set as per 'IDLE' status. 
+    Make sure that all the lamps are in the right place and the right colour. If not, you may need to check the lamp order
+    and that the strip colour ordeer. 
+
+
+### 6. Pick the receiver (RC screen)
+
+Under **Receiver**, choose **SBUS**, **Sanwa SSL** or **PWM** and the number of channels, then tap
+**Reboot now** in the banner. Rejoin the Wi-Fi afterwards. Wiring for each type is in
+[Receivers](#receivers) and [Default pins](#default-pins).
+
+### 7. Calibrate the RC channels (RC screen)
+
+1. Under **Channel ranges**, tap **Learn ranges from the transmitter**.
+2. Move every stick, trigger, wheel and switch to both ends.
+3. Let go of the throttle and steering, then tap **Save ranges**. Throttle and steering neutral are
+   measured again as you save.
+4. Check the **Deadband** (2 % throttle and 2 % steering by default). Raise it if the car shows
+   braking or turning with the sticks let go.
+5. Under **Switches and knobs**, give each aux channel its job (lights on / off, high beam flash,
+   underglow mode, underglow knob, spectator lights) and its number of switch positions.
+6. If steering, throttle or a switch works backwards (the turn signals flash on the wrong side, say),
+   flip that channel under **Reverse channels** at the bottom.
+
+With a PWM receiver, leave the sticks centred while the car powers up: throttle and steering
+neutral are learned in the first half second. More in [RC](#rc).
+
+### 8. Colours, features and timings
+
+- **Colours screen**: each colour slot (headlight, brake, turn...) and the **Underglow** card. With
+  **Show on the car** on, the car lights only what uses the colour you're editing.
+- **Setup screen**: **Features** (turn signals, underglow, spectator lights, hazards when idle,
+  HID-style headlights), **Timings**, the **Power limit** for your 5 V supply, and on the PCB the
+  **Battery** cut-off.
+- **Wi-Fi** (Setup): an optional password and your own end for the network name, e.g.
+  `PixelDrift-S15`. Both need a reboot.
+
+These changes show on the car straight away and are saved about a second later.
+
+### 9. Save a profile and drive
+
+1. On the Setup screen, under **Profiles**, type a name (the car or body, say) and save. Up to 8
+   profiles; they keep everything except the Wi-Fi, page layout, power limit, battery, LED driver
+   and board RGB LED settings, and they survive a factory reset.
+2. Press **Done, back to driving** at the top of the Status screen. Wi-Fi turns off and the lights
+   carry on.
+
+Next time, the welcome page's **Load and drive** buttons load one of your last two profiles and go
+straight to driving. **Export settings** (Setup > Backup) saves a copy of the settings to your phone.
+
+---
 
 ## Features
 
@@ -69,7 +244,7 @@ The throttle channel gives the car's state:
 - **Reversing**: back to neutral, then back again (like most ESCs). Reverse lamps light.
 - **Idle**: no throttle.
 
-Throttle and steering have a **deadband** around neutral (6 % and 4 % by default, set on the RC
+Throttle and steering have a **deadband** around neutral (2 % and 2 % by default, set on the RC
 page), so a stick resting slightly off centre doesn't brake, drive or steer.
 
 If steering, throttle or a switch works the wrong way round (the turn signals flash on the wrong
@@ -251,109 +426,10 @@ The pages carry a web app manifest and icons, so **Add to Home Screen** gives a 
   `http://192.168.4.1`, relaunch Chrome, then use *Install app* (untested; Chrome may need mobile
   data on to finish installing). A web-app wrapper such as Native Alpha (F-Droid) is another option.
 
----
 
-## Getting started
+## Light Installation tips
 
-The short version: install the firmware, join the car's Wi-Fi, open **http://192.168.4.1**, then
-work through the settings in the order below. Each step links to the section with the details.
-
-### 1. Install the firmware
-
-- **First install (over USB):** open the
-  **[PixelDrift install page](https://gaztech-industries.github.io/PixelDrift/)** in **Chrome or
-  Edge** on a computer (other browsers can't talk to USB devices). Pick your board, plug it in and
-  press **Install**. If the board doesn't show up, hold **BOOT** and press **RESET** to put it in
-  download mode.
-  - **ESP32-S3 SuperMini**: a bare SuperMini wired by hand.
-  - **PixelDrift PCB rev 1.0**: a SuperMini on the PixelDrift carrier board.
-
-  Both are ESP32-S3s, so the page can't tell them apart: pick the one you have.
-- **Updates (over Wi-Fi):** once the car runs PixelDrift, download the board's app file
-  (`pixeldrift-<board>-v<version>.bin`, not the `-factory` one) from
-  [Releases](https://github.com/GazTech-Industries/PixelDrift/releases), then on the car's page go to
-  *Setup > Firmware*, **Choose firmware.bin...** and **Install**. Settings and profiles are kept.
-
-More in [Installing and updating firmware](#installing-and-updating-firmware).
-
-### 2. Connect to the car
-
-1. Power the car. Within **2 minutes** (*Seconds to join after power-up*, 120 s by default), join
-   its Wi-Fi from a phone: **PixelDrift-XXXX**, where the last four characters come from the
-   board's MAC address. It's an open network until you set a password.
-2. Open **http://192.168.4.1**. If the phone asks whether to stay on a network with no internet,
-   say yes. If the page doesn't load, turn mobile data off for a moment.
-3. The **welcome page** shows the build version, **Load and drive** buttons for the two profiles used
-   last, and **Settings**. Tap **Settings**.
-
-If nobody joins within the 2 minutes, Wi-Fi turns off until the next power-up. Once a phone has
-joined, Wi-Fi stays on (and the lights keep running from the receiver) until you press **Done**,
-use a profile button on the welcome page, or power off. There is no idle timeout.
-
-### 3. Pick the receiver (RC screen)
-
-Under **Receiver**, choose **SBUS**, **Sanwa SSL** or **PWM** and the number of channels, then tap
-**Reboot now** in the banner. Rejoin the Wi-Fi afterwards. Wiring for each type is in
-[Receivers](#receivers) and [Default pins](#default-pins).
-
-### 4. Set up the LED outputs (Setup screen)
-
-Under **LED outputs**, set each output's **pin**, **LED count** and **chipset**: Car strip RGBW part,
-Car strip RGB part, Underglow and Spectator lights (an output you don't use can have 0 LEDs or be
-**Unassigned**). On the PixelDrift PCB the pins are named after their place on the J17 socket. Pins,
-counts and chipsets need a reboot. After the reboot, run **Test the colour order** on each output:
-the page lights it red, then green, asks what you saw and fixes the order for you. See
-[LED outputs](#led-outputs).
-
-### 5. Lay out the lamps (Lamps screen)
-
-The lamp list runs in strip order, starting at the controller: one lamp per LED. Start from a
-**body-kit preset** (JDM drift, US with side markers or Simple) or build the list yourself, then give
-each lamp a **type** (headlight, brake light, turn left...) and its colours. Include spare LEDs at the
-end of the strip as *Other*. Adding or removing lamps needs a reboot. On the Status screen, **Flash
-each lamp in strip order** walks along the strip so you can check the wiring and the count. See
-[Lights](#lights).
-
-### 6. Calibrate the RC channels (RC screen)
-
-1. Under **Channel ranges**, tap **Learn ranges from the transmitter**.
-2. Move every stick, trigger, wheel and switch to both ends.
-3. Let go of the throttle and steering, then tap **Save ranges**. Throttle and steering neutral are
-   measured again as you save.
-4. Check the **Deadband** (6 % throttle and 4 % steering by default). Raise it if the car shows
-   braking or turning with the sticks let go.
-5. Under **Switches and knobs**, give each aux channel its job (lights on / off, high beam flash,
-   underglow mode, underglow knob, spectator lights) and its number of switch positions.
-6. If steering, throttle or a switch works backwards (the turn signals flash on the wrong side, say),
-   flip that channel under **Reverse channels** at the bottom.
-
-With a PWM receiver, leave the sticks centred while the car powers up: throttle and steering
-neutral are learned in the first half second. More in [RC](#rc).
-
-### 7. Colours, features and timings
-
-- **Colours screen**: each colour slot (headlight, brake, turn...) and the **Underglow** card. With
-  **Show on the car** on, the car lights only what uses the colour you're editing.
-- **Setup screen**: **Features** (turn signals, underglow, spectator lights, hazards when idle,
-  HID-style headlights), **Timings**, the **Power limit** for your 5 V supply, and on the PCB the
-  **Battery** cut-off.
-- **Wi-Fi** (Setup): an optional password and your own end for the network name, e.g.
-  `PixelDrift-S15`. Both need a reboot.
-
-These changes show on the car straight away and are saved about a second later.
-
-### 8. Save a profile and drive
-
-1. On the Setup screen, under **Profiles**, type a name (the car or body, say) and save. Up to 8
-   profiles; they keep everything except the Wi-Fi, page layout, power limit, battery, LED driver
-   and board RGB LED settings, and they survive a factory reset.
-2. Press **Done, back to driving** at the top of the Status screen. Wi-Fi turns off and the lights
-   carry on.
-
-Next time, the welcome page's **Load and drive** buttons load one of your last two profiles and go
-straight to driving. **Export settings** (Setup > Backup) saves a copy of the settings to your phone.
-
----
+  **WIP - installation tips inbound**
 
 ## The web page
 
@@ -834,6 +910,12 @@ to x.y.z** (two taps) switches to the previous firmware in the other slot by han
 Every build carries a tag `PDFW1:<board>;<version>;` (`FIRMWARE_TAG` in `main.cpp`) with the board
 name `esp32s3_supermini`, `xiao_esp32s3` or `xiao_esp32c3`. Renaming those breaks Wi-Fi updates
 between builds, and so does changing the `PDFW1` prefix.
+
+---
+
+## DIY Hardware
+
+### WIP - To follow
 
 ---
 
