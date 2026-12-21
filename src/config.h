@@ -53,16 +53,22 @@ constexpr uint8_t  UG_SWITCH_POSITIONS = 9;   // the most positions an underglow
 constexpr uint8_t  UG_SPEED_MIN     = 1;     // underglow effect speed, slowest
 constexpr uint8_t  UG_SPEED_MAX     = 10;    // fastest (5 is the speed the effects had before 1.6.0)
 
-// Serial receiver (SBUS / Sanwa) calibration limits, in receiver units. main.cpp ignores
+// Serial receiver (SBUS / Sanwa / iBUS) calibration limits, in receiver units. main.cpp ignores
 // values outside RC_CAL_MIN..RC_CAL_MAX, and a channel needs some travel to map anything.
-// The limits cover both receivers: SBUS sends 16..1968 (11 bits), Sanwa SSL 200..2500 (a real
-// Sanwa radio's throttle reaches about 258 at full brake; the decoder accepts 100..2500).
+// The limits cover all three receivers: SBUS sends 16..1968 (11 bits), Sanwa SSL 200..2500 (a real
+// Sanwa radio's throttle reaches about 258 at full brake; the decoder accepts 100..2500), and iBUS
+// microseconds, 1000..2000 at normal travel and further with extended end points.
 // The RC page's bars and learning use each receiver's own limits.
 constexpr uint16_t RC_CAL_MIN      = 16;
 constexpr uint16_t RC_CAL_MAX      = 2500;
 constexpr uint16_t RC_SBUS_CAL_MAX  = 1968;
 constexpr uint16_t RC_SANWA_CAL_MIN = 200;
 constexpr uint16_t RC_SANWA_CAL_MAX = 2500;
+constexpr uint16_t RC_IBUS_CAL_MIN  = 500;
+constexpr uint16_t RC_IBUS_CAL_MAX  = 2500;
+// iBUS's factory range, used when a channel's range doesn't fit iBUS (e.g. SBUS's after a switch)
+constexpr uint16_t RC_IBUS_DEFAULT_LOW  = 1000;
+constexpr uint16_t RC_IBUS_DEFAULT_HIGH = 2000;
 constexpr uint16_t RC_CAL_MIN_SPAN = 100;
 constexpr uint16_t RC_CAL_DEFAULT_LOW  = 192;
 constexpr uint16_t RC_CAL_DEFAULT_HIGH = 1792;
@@ -201,6 +207,7 @@ enum RcProtocol : uint8_t {
     RC_PROTO_SBUS,
     RC_PROTO_SANWA,
     RC_PROTO_PWM,
+    RC_PROTO_IBUS,      // FlySky iBUS (added last, so the others keep their numbers)
     NUM_RC_PROTOCOLS
 };
 

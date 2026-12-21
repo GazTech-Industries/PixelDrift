@@ -4,7 +4,7 @@
     "order": 1,
     "name": "ESP32-S3 SuperMini",
     "summary": "A bare ESP32-S3 SuperMini board, wired to the LEDs and the receiver by hand.",
-    "detail": "Car LEDs on GPIO1 to GPIO13 (set on the page), SBUS or Sanwa on the RX pin (GPIO44), PWM on GPIO 5, 6 and 7. See Hardware and wiring in the README.",
+    "detail": "Car LEDs on GPIO1 to GPIO13 (set on the page), SBUS, Sanwa or iBUS on the RX pin (GPIO44), PWM on GPIO 5, 6 and 7. See Hardware and wiring in the README.",
     "ota": "esp32s3_supermini"
   },
   "pixeldrift_rev-1_0": {
