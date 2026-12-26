@@ -554,11 +554,12 @@ Chipsets (single data wire, picked per output on the Setup page):
 | WS2812B, WS2812 | the usual 5 V strips | WS2812 |
 | WS2813, WS2815 | backup data line; WS2815 is 12 V | WS2812 (as WLED does) |
 | SK6812 | RGB or RGBW | SK6812 |
-| WS2814 | RGBW, 12 / 24 V: use it on the RGBW output | SK6812 (as WLED does) |
+| WS2814 | RGBW, 12 / 24 V: use it on the RGBW output | WS2814 |
 | SM16703 | | SK6812 (same timing in FastLED) |
-| WS2811, APA104 | WS2811 is usually 12 V, one chip per 3 LEDs | WS2811 800 kHz |
+| WS2811 | usually 12 V, one chip per 3 LEDs | WS2811 800 kHz |
 | WS2811_400 | a WS2811 strapped for 400 kHz | WS2811 400 kHz |
 | APA106, PL9823 | 5 mm / 8 mm through-hole LEDs | APA106 |
+| APA104 | the 5050 size. For the tiny APA104-1515 and APA104-1010, pick SK6812: their timing is different | APA106 |
 
 Whether an output is RGB or RGBW comes from the output (the RGBW part of the car strip), not the
 chipset. Two-wire chips with a clock line (APA102, WS2801, ...) aren't supported. The colour order

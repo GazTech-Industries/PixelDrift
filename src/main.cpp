@@ -9,7 +9,7 @@
 //   MAJOR a breaking change, e.g. old config.json or profiles no longer load (MINOR and FIX go to 0)
 // The build date comes from tools/build_date.py at build time.
 #define VERSION_MAJOR 1
-#define VERSION_MINOR 20
+#define VERSION_MINOR 24
 #define VERSION_FIX 2
 
 #include <Arduino.h>
@@ -2696,21 +2696,24 @@ static pixeldrift::BoardPins boardLedPins(){
 // asks for. Only that one is created. Chips are grouped by timing to keep the firmware small
 // (each group adds an addLeds<> per pin):
 //   WS2812 timing: WS2812B, WS2812, WS2813, WS2815 (WLED drives all four the same way).
-//   SK6812 timing: SK6812, WS2814 (WLED groups them), SM16703 (FastLED gives it the same timing).
-//   WS2811 timing: WS2811 and APA104 (FastLED's APA104 is the WS2811 driver).
+//   SK6812 timing: SK6812, SM16703 (FastLED gives it the same timing).
+//   WS2814 timing: WS2814, whose datasheet wants a longer low after a 1 bit than the SK6812's.
+//   WS2811 timing: WS2811.
 //   WS2811 400 kHz.
-//   APA106 timing: APA106 and PL9823 (near-identical 5 mm / 8 mm LEDs).
+//   APA106 timing: APA106, PL9823 (near-identical 5 mm / 8 mm LEDs) and APA104 (the 5050 LED: its
+//     datasheet has the same timing. FastLED sends it WS2811 timing, whose 1 bit is half as long).
 // Every output is set up as RGB: applyLedColourOrder() has already put the bytes in the strip's
 // order. RGBW is switched on afterwards for the RGBW output, whatever the chip.
-enum LedTiming : uint8_t { LT_WS2812, LT_SK6812, LT_WS2811, LT_WS2811_400, LT_APA106 };
+enum LedTiming : uint8_t { LT_WS2812, LT_SK6812, LT_WS2814, LT_WS2811, LT_WS2811_400, LT_APA106 };
 
 static LedTiming ledTimingFor(uint8_t chip){
     using namespace pixeldrift;
     switch (chip){
-        case CHIP_SK6812: case CHIP_WS2814: case CHIP_SM16703:  return LT_SK6812;
-        case CHIP_WS2811: case CHIP_APA104:                     return LT_WS2811;
+        case CHIP_SK6812: case CHIP_SM16703:                    return LT_SK6812;
+        case CHIP_WS2814:                                       return LT_WS2814;
+        case CHIP_WS2811:                                       return LT_WS2811;
         case CHIP_WS2811_400:                                   return LT_WS2811_400;
-        case CHIP_APA106: case CHIP_PL9823:                     return LT_APA106;
+        case CHIP_APA104: case CHIP_APA106: case CHIP_PL9823:   return LT_APA106;
         default:                                                return LT_WS2812;  // WS2812B, WS2812, WS2813, WS2815
     }
 }
@@ -2728,7 +2731,8 @@ static CLEDController* addLedsOnPinAs(uint8_t pin, CRGB* leds, uint16_t count){
 
 static CLEDController* addLedsOnPin(uint8_t chip, uint8_t pin, CRGB* leds, uint16_t count){
     switch (ledTimingFor(chip)){
-        case LT_SK6812:     return addLedsOnPinAs<SK6812>(pin, leds, count);
+        case LT_SK6812:
+        case LT_WS2814:     return addLedsOnPinAs<SK6812>(pin, leds, count);   // FastLED's WS2814 is always RGBW
         case LT_WS2811:     return addLedsOnPinAs<WS2811>(pin, leds, count);
         case LT_WS2811_400: return addLedsOnPinAs<WS2811_400>(pin, leds, count);
         case LT_APA106:     return addLedsOnPinAs<APA106>(pin, leds, count);
@@ -2744,10 +2748,12 @@ static uint8_t ledDriverInUse = pixeldrift::NUM_LED_DRIVERS;
 
 // Chip timings in nanoseconds (FastLED's three-phase form: a 0 bit is t1 high, t2 + t3 low; a 1 bit
 // is t1 + t2 high, t3 low), the same as FastLED 3.10's TIMING_* for the classes used above.
-// The reset (low time between frames) is at least 300 us whatever the datasheet says.
+// The reset (low time between frames) is at least 300 us whatever the datasheet says. A 0 bit and a
+// 1 bit have to be the same length in RMT ticks (12.5 ns): the driver's clock sums count on it.
 struct RmtTiming { uint16_t t1, t2, t3, resetUs; };
 static RmtTiming rmtTimingFor(LedTiming timing){
     if (timing == LT_SK6812)     return {300, 600, 300, 300};    // TIMING_SK6812
+    if (timing == LT_WS2814)     return {325, 325, 625, 300};    // TIMING_WS2814, in whole 12.5 ns RMT ticks
     if (timing == LT_WS2811)     return {250, 350, 650, 300};    // TIMING_WS2811_800KHZ_LEGACY
     if (timing == LT_WS2811_400) return {500, 700, 1300, 300};   // TIMING_WS2811_400KHZ
     if (timing == LT_APA106)     return {375, 1000, 375, 300};   // TIMING_SK6822 (FastLED's APA106)
