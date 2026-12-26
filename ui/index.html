@@ -693,7 +693,7 @@ async function api(path, body) {
     if (!res.ok) {
       let why = "the car replied " + res.status;
       try { why = (await res.json()).error || why; } catch (e) { /* not JSON */ }
-      throw new Error(why);
+      throw Object.assign(new Error(why), {refused: true});   // the car answered, and said no
     }
     return await res.json();
   } catch (e) {
@@ -722,38 +722,57 @@ function merge(into, from) {
   return into;
 }
 
-// Changes go to the car one request at a time; ones made meanwhile are sent together next.
-let sending = false, queued = null;
+// Changes go to the car one request at a time; ones made meanwhile are sent together next. If the car
+// can't be reached they wait in `queued`, and go when it next answers (gotStatus()).
+let sending = false, queued = null, triedAt = 0;
 async function change(c, quiet) {
   merge(cfg, c);
   queued = merge(queued || {}, JSON.parse(JSON.stringify(c)));
-  if (sending) return;
+  await sendQueued(quiet);
+}
+
+const SEND_AGAIN_MS = 2000;   // how often changes that couldn't be sent are tried again
+async function sendQueued(quiet, again) {
+  if (sending || !queued) return;
   sending = true;
+  triedAt = Date.now();
   if (st) showSaveState();
+  let next = null, refused = false;
   try {
     while (queued) {
-      const next = queued;
+      next = queued;
       queued = null;
       const r = await api("/api/config", next);
       $("rebootBox").hidden = !r.reboot;
     }
     if (!quiet) toast("Saved");
   } catch (e) {
-    toast("Couldn't save: " + e.message, true);
+    refused = !!e.refused;
+    if (!refused) queued = merge(next, queued || {});   // newer changes win
+    if (!again) toast("Couldn't save: " + e.message + (refused ? "" : ". It's sent when the car answers again."), true);
   } finally {
     sending = false;
     if (st) showSaveState();
   }
+  if (refused) reloadCfg();   // the car didn't take it, so show what the car has
 }
 
-// Resolves once every change made on the page has reached the car
+// Waits until every change made on the page has reached the car. False if the car can't be reached.
 async function settled() {
-  while (sending || queued) await new Promise(r => setTimeout(r, 100));
+  while (sending || queued) {
+    if (sending) await new Promise(r => setTimeout(r, 100));
+    else {
+      await sendQueued(true, true);
+      if (queued && !sending) return false;
+    }
+  }
+  return true;
 }
+const NOT_SENT = "Couldn't reach the car, so the last changes aren't saved yet";
 
 // Re-reads the settings, for when the car changed more than the page asked (a pin it moved, say)
 async function reloadCfg() {
-  await settled();
+  if (!await settled()) return;
   try {
     cfg = await api("/api/config");
     render();
@@ -2051,7 +2070,7 @@ function twoTap(key, text, again, act, cls) {
 }
 
 async function profileDo(body, done) {
-  await settled();   // so a save includes every change made on the page
+  if (!await settled()) return toast(NOT_SENT, true);   // so a save includes every change made on the page
   try {
     const r = await api("/api/profiles", body);
     await done(r);
@@ -2269,6 +2288,7 @@ async function applyJson(text, what) {
   } catch (e) {
     return toast("That isn't valid JSON: " + e.message, true);
   }
+  if (!await settled()) return toast(NOT_SENT, true);
   try {
     const r = await api("/api/config", json);
     $("rebootBox").hidden = !r.reboot;
@@ -2338,6 +2358,7 @@ async function post(path) {
 }
 
 $("done").addEventListener("click", async () => {
+  if (!await settled()) return toast(NOT_SENT, true);
   try {
     await post("/api/exit");
     finish("Wi-Fi is off and the lights are running. Switch the car off and on to change settings again.");
@@ -2352,6 +2373,7 @@ function rebootText() {
 }
 
 document.querySelectorAll("[data-action=reboot]").forEach(b => b.addEventListener("click", async () => {
+  if (!await settled()) return toast(NOT_SENT, true);
   try {
     await post("/api/reboot");
     finish(rebootText(), true);
@@ -2729,11 +2751,16 @@ function ledDriverText() {
 }
 
 function gotStatus(s) {
+  if (finished) return;   // a poll that was still on its way when Done or Reboot was pressed
   // The car restarted while this page stayed open (an update, or the phone rejoined its Wi-Fi
   // after one): load the page again, so the page, settings and firmware details are the new ones
-  if (s.boot && lastBoot && s.boot !== lastBoot && !finished && !updating) return location.reload();
+  if (s.boot && lastBoot && s.boot !== lastBoot && !updating) {
+    settled().then(sent => { if (sent) location.reload(); });
+    return;
+  }
   if (s.boot) lastBoot = s.boot;
   st = s;
+  if (queued && Date.now() - triedAt > SEND_AGAIN_MS) sendQueued(true, true);
   if ($("fw").textContent !== buildText(st)) $("fw").textContent = buildText(st);
   if (st.board && $("hw").textContent !== st.board) $("hw").textContent = st.board;
   $("offline").hidden = true;
@@ -2794,6 +2821,7 @@ async function poll() {
     try {
       gotStatus(await api("/api/status"));
     } catch (e) {
+      if (finished) return;
       $("offline").hidden = false;
       $("pill").className = "pill grey";
       $("pill").lastChild.textContent = "Offline";
