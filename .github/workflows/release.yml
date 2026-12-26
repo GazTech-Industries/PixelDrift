@@ -16,8 +16,8 @@
 #        pixeldrift-<board>-v<version>-factory.bin   first install over USB (0x0), what the page uses
 #        pixeldrift-<board>-v<version>.bin           Wi-Fi update on the car's Setup page
 #      plus release.json (boards and files, for the install page) and SHA256SUMS.txt.
-#   4. For a full release it then starts installer-page.yml, which puts the release on the GitHub
-#      Pages install page. (That runs on main, because GitHub Pages only deploys from the default
+#   4. If it's now the latest full release it then starts installer-page.yml, which puts it on the
+#      GitHub Pages install page. (That runs on main, because GitHub Pages only deploys from the default
 #      branch unless its environment is told otherwise.)
 #
 # Re-running a release (Actions > this run > Re-run all jobs) replaces its files; the notes are kept.
@@ -137,6 +137,11 @@ jobs:
             if [ -z "$(gh release view "$TAG" --json body -q .body)" ]; then
               gh release edit "$TAG" --notes-file notes.md
             fi
+            # a beta tag published on GitHub without ticking "pre-release" would become the latest
+            # release, which the install page takes
+            if [ "${{ steps.files.outputs.prerelease }}" = "true" ]; then
+              gh release edit "$TAG" --prerelease
+            fi
           else
             pre=()
             [ "${{ steps.files.outputs.prerelease }}" = "true" ] && pre=(--prerelease)
@@ -153,6 +158,17 @@ jobs:
       - name: Update the install page
         if: steps.files.outputs.prerelease != 'true'
         run: |
+          # Only GitHub's latest release goes on the page: not an older one that's run again, nor one
+          # ticked as a pre-release on GitHub. A new release can take a moment to show as the latest.
+          for wait in 5 10 0; do
+            latest=$(gh release view --json tagName -q .tagName || true)
+            [ "$latest" = "$TAG" ] && break
+            sleep "$wait"
+          done
+          if [ "$latest" != "$TAG" ]; then
+            echo "::notice title=Install page left as it is::$TAG isn't the latest full release (that's ${latest:-none}). To put it on the page anyway: Actions > Install page > Run workflow, with the tag."
+            exit 0
+          fi
           gh workflow run installer-page.yml --ref main -f tag="$TAG" \
             && echo "Started installer-page.yml for $TAG (Actions > Install page)" \
             || echo "::warning title=Install page not updated::Couldn't start installer-page.yml. Run it by hand: Actions > Install page > Run workflow."
