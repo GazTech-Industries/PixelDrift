@@ -2099,6 +2099,9 @@ void updatePwmRcValues(){
         // Only from a real pulse, so a car with no steering lead reads straight
         steeringAngle = applyDeadband(PwmRC_percent(PWM_STEERING), pixeldrift::config.rc.steeringDeadband) * 0.9f;  // -90..90
     }
+    else if (millis() - pwmCh[PWM_STEERING].lastMs >= RC_LOST_MS){
+        steeringAngle = 0;   // the steering lead came off (the throttle still works): straight, not stuck in a turn
+    }
     if (newThrottle){
         throttlePercent = lroundf(applyDeadband(PwmRC_percent(PWM_THROTTLE), pixeldrift::config.rc.throttleDeadband));
     }
