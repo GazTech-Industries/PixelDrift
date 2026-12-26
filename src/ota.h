@@ -11,7 +11,8 @@
 // If it resets before then (a crash at boot), the bootloader goes back to the old slot.
 // The page can also switch back to the other slot by hand ("Go back to <version>").
 //
-// The upload functions run on the web server's task, the rest on the main loop.
+// The upload functions run on the web server's task, the rest on the main loop (which also calls
+// otaAbort() when Wi-Fi goes off, so ota.cpp keeps the two apart with a lock).
 
 #pragma once
 
@@ -43,7 +44,7 @@ void otaAbort();
 bool otaBusy();                 // an upload has started and not finished
 const char* otaNewVersion();    // the version found in the upload so far ("" if none yet)
 
-// The other slot holds firmware that can boot, so otaRollBack() would work
+// The other slot holds firmware for this board that can boot, so otaRollBack() would work
 bool otaCanGoBack();
 // Set the other slot to boot next, if it holds working firmware. The caller reboots.
 bool otaRollBack();
