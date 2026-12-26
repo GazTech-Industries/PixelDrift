@@ -376,7 +376,7 @@ underglow, whatever the switch says, while the screen is open. See [Underglow](#
 - **Timings**: hazards start after (s), hazard flash (ms), turn signal flash (ms), turbo above (%),
   spectator bar full at (%), spectator turbo flash above (%), spectator flash (ms), lights off when
   idle (s).
-- **Wi-Fi**: the end of the network name, password (8+ characters, empty = open), seconds to join
+- **Wi-Fi**: the end of the network name, password (8 to 63 characters, empty = open), seconds to join
   after power-up. The name is always `PixelDrift-` plus up to 4 letters or numbers that you choose
   (e.g. `PixelDrift-Dev1`); leave it empty for the board's own 4 characters from its MAC address.
   Name and password need a reboot. From v1.5.0: a whole Wi-Fi name kept by older firmware is turned
