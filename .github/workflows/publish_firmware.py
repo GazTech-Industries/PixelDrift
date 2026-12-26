@@ -9,7 +9,7 @@ but when only one artifact matches, its files land straight in <artifacts dir> w
 so the artifact's name is lost. Each build therefore also ships firmware-info.json
 ({"board": ..., "version": ...}); the folder name is only a fallback for older artifacts.
 For each board this writes
-    firmware/<board>/pixeldrift-<board>-v<version>.bin          (app: OTA, or flash at 0x10000)
+    firmware/<board>/pixeldrift-<board>-v<version>.bin          (app: update over Wi-Fi)
     firmware/<board>/pixeldrift-<board>-v<version>-factory.bin  (everything: flash at 0x0)
 and removes that board's older .bin files (they stay in git history). It also rewrites
 firmware/VERSION and firmware/README.md.
@@ -86,7 +86,7 @@ def main():
         "GitHub Actions updates this folder after every push to that branch (e.g. a merged PR);",
         "don't edit it by hand. Older builds are in this folder's git history.",
         "",
-        "| Board | App (OTA update page, or flash at 0x10000) | Full image (flash at 0x0) |",
+        "| Board | App (update over Wi-Fi) | Full image (flash at 0x0) |",
         "|-------|----------------------------------------|---------------------------|",
     ]
     for board, _, written in boards:
