@@ -11,7 +11,7 @@ the "v" and the "-..." part) must match the version every board was built with (
 a tag on the wrong commit fails here instead of publishing mislabelled files.
 
 Writes into <out dir>:
-    pixeldrift-<board>-v<version>.bin          the app: Wi-Fi update (OTA), or USB at 0x10000
+    pixeldrift-<board>-v<version>.bin          the app: Wi-Fi update (OTA)
     pixeldrift-<board>-v<version>-factory.bin  everything in one file: USB at 0x0 (the installer)
     release.json                               version, tag, commit and boards (read by the installer page)
     SHA256SUMS.txt                             checksums of the .bin files
