@@ -35,7 +35,9 @@ constexpr uint8_t  WIFI_SSID_LEN   = 33;
 #define WIFI_SSID_PREFIX "PixelDrift-"
 constexpr uint8_t  WIFI_SUFFIX_CHARS = 4;
 constexpr uint8_t  WIFI_SUFFIX_LEN   = WIFI_SUFFIX_CHARS + 1;   // including the terminating 0
-constexpr uint8_t  WIFI_PASS_LEN   = 65;
+constexpr uint8_t  WIFI_PASS_MIN   = 8;     // WPA2 passwords are 8 to 63 characters
+constexpr uint8_t  WIFI_PASS_MAX   = 63;
+constexpr uint8_t  WIFI_PASS_LEN   = WIFI_PASS_MAX + 1;   // including the terminating 0
 constexpr uint8_t  PIN_NONE        = 0xFF;   // no pin: an Unassigned LED output (off), or no power switch
 constexpr uint8_t  PROFILE_NAME_LEN = 25;    // including the terminating 0
 constexpr uint8_t  MAX_PROFILES     = 8;

@@ -403,7 +403,7 @@ body.menutop #toast{bottom:calc(24px + env(safe-area-inset-bottom))}
   <div class="card">
     <h2>Wi-Fi</h2>
     <div class="stack" id="wifi"></div>
-    <p class="hint">The name and password take effect after a reboot. A password needs 8 or more characters;
+    <p class="hint">The name and password take effect after a reboot. A password needs 8 to 63 characters;
       leave it empty for an open network.</p>
   </div>
   <div class="card">
@@ -2295,6 +2295,11 @@ function renderSetup() {
       const v = e.target.value;
       if (v && v.length < 8) {
         toast("A password needs 8 or more characters", true);
+        e.target.value = w.password;
+        return;
+      }
+      if (new TextEncoder().encode(v).length > 63) {   // more than WPA2 allows, so the car would ignore it
+        toast("A password can have 63 characters at most", true);
         e.target.value = w.password;
         return;
       }
