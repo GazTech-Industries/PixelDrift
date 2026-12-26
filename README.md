@@ -316,8 +316,12 @@ The effects to pick from: Off, Solid Underglow 1, Solid Underglow 2, Knob colour
 march, Rainbow wave, Two-colour fade (Underglow 1 at the front blending into Underglow 2 at the
 back) and Colour cycle (the whole underglow slowly cycling through every colour).
 
-Without an underglow switch it shows the **Without an underglow switch**
-effect (default Solid, Underglow 1) whenever the lights are on. Its three colours, one brightness
+Without an underglow switch it shows the **Underglow mode** effect (default Solid, Underglow 1)
+whenever the lights are on. That is the case when no channel on the RC screen is set to **Underglow
+mode**: for example a Sanwa receiver, whose only aux channel is CH4, or a PWM receiver without its
+aux wires. Pick it at the top of the Colours screen's **Underglow** card or under **Switches and
+knobs** on the RC screen. Both say whether it is in use right now, or which channel's switch (and
+position) is picking the effect instead. Its three colours, one brightness
 for every effect, the brightness limit and the effect speed are on the Colours screen's
 **Underglow** card. While a knob turns the Knob colour's hue, the card's Hue slider is greyed out and
 follows the knob; its saturation still comes from the card. An aux channel mapped to **Underglow knob** turns either the Knob colour's hue
@@ -485,9 +489,11 @@ the car**: while the screen is open the car lights only what uses the colour you
 the global **Brightness limit, all LEDs**.
 
 The **Underglow** card (when the underglow has LEDs) sets its colours (Underglow 1, Underglow 2 and
-Knob colour: hue and saturation), brightness, brightness limit, effect speed (1 to 10) and the
-effect used without an underglow switch. **Show this effect on the car** runs any effect on the
-underglow, whatever the switch says, while the screen is open. See [Underglow](#underglow).
+Knob colour: hue and saturation), brightness, brightness limit, effect speed (1 to 10) and, at the
+top, the **Underglow mode** used without an underglow switch, with a line saying whether a switch is
+picking the effect instead. Its header shows the effect now and where it comes from. **Show this
+effect on the car** runs any effect on the underglow, whatever the switch says, while the screen is
+open. See [Underglow](#underglow).
 
 ### RC
 
@@ -511,7 +517,10 @@ underglow, whatever the switch says, while the screen is open. See [Underglow](#
   | Spectator lights on / off | First position off, any other on |
 
   Defaults: AUX1 lights, AUX2 high beam, AUX3 underglow mode (9 positions), AUX4 underglow colour
-  knob, AUX5 not used. If two channels have the same job, the lower one wins.
+  knob, AUX5 not used. If two channels have the same job, the lower one wins. Below the channels,
+  **Underglow without a switch** picks the underglow's effect when no channel is set to Underglow
+  mode (the same setting as on the Underglow card). A Sanwa receiver has only AUX1 (CH4), and a
+  car with an underglow shows this card even with no aux channels, for that setting.
 - With a PWM receiver: live pulse widths in µs for all four inputs and the learned neutral for
   throttle and steering. An aux wire that isn't sending pulses shows "No signal".
 - **Reverse channels** (at the bottom): a switch for each channel (SBUS and Sanwa: CH1 to the last channel;

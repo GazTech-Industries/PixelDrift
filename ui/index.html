@@ -343,6 +343,7 @@ body.menutop #toast{bottom:calc(24px + env(safe-area-inset-bottom))}
   <div class="card" id="auxCard" hidden>
     <h2>Switches and knobs</h2>
     <div class="stack" id="auxRows"></div>
+    <div class="stack" id="auxNoSwitch"></div>
   </div>
   <div class="card" id="pwmCard" hidden>
     <div class="bars" id="pwmBars"></div>
@@ -1483,7 +1484,8 @@ function renderUnderglow() {
   $("ugBody").replaceChildren(...[
     !cfg.features.neons && h("p", {class: "note"}, "The underglow is switched off in Setup > Features, so it stays dark " +
       "while driving. Show this effect on the car still lights it."),
-    showRow, field("Effect", trySel), tryHint,
+    h("h3", null, "Without an underglow switch"), ugNoSwitchField(), ugWhyLine(),
+    h("h3", null, "Try an effect"), showRow, field("Effect", trySel), tryHint,
     h("h3", null, "Colours"), grid,
     h("p", {class: "hint"}, "Used by: " + UG_COLOUR_USES[ugColourOpen] + "." + (ugHueField
       ? " An underglow knob is turning its hue (RC screen), so the hue here follows the knob; the saturation is still yours." : "")),
@@ -1492,17 +1494,65 @@ function renderUnderglow() {
     h("p", {class: "hint"}, "One brightness for every effect, up to the limit (comets run brighter, as only a few LEDs " +
       "are lit). The Steering dimmer moves it too" + (ug.knob === "brightness"
         ? ", and an underglow knob set to turn the brightness (RC screen) takes over from it." : ".")),
-    speed.el,
-    field("Without an underglow switch", select(fx, ug.noSwitch, UG_FX_LABELS, v => change({underglow: {noSwitch: v}}))),
-    h("p", {class: "hint"}, "Used when no channel on the RC screen is set to Underglow mode. " +
-      "Pick each switch position's effect on the RC screen.")].filter(Boolean));
+    speed.el].filter(Boolean));
   updateUgNow();
 }
 
+// The underglow's effect when no channel is an underglow switch (config.json underglow.noSwitch), on
+// the Colours screen's Underglow card and under Switches and knobs on the RC screen
+function ugNoSwitchField() {
+  return field("Underglow mode", select(ugEffects(), cfg.underglow.noSwitch, UG_FX_LABELS, v => {
+    change({underglow: {noSwitch: v}});
+    updateUgWhy();
+  }));
+}
+function ugWhyLine() {
+  return h("p", {class: "hint", "data-ugwhy": ""}, ugWhyText());
+}
+
+// An aux channel's name, as on the RC screen: AUX1 (CH4) on a serial receiver, AUX1 (CH3) on PWM
+function auxName(i, pwm) {
+  return "AUX" + (i + 1) + (pwm && twoWire() ? " (second wire)" : " (CH" + (i + (pwm ? 3 : 4)) + ")");
+}
+
+// Why the underglow shows what it does, from the car: is the "Underglow mode" setting in use, or is a
+// switch picking the effect? A Sanwa receiver has one aux channel (CH4), so it has no switch unless
+// CH4 is set to Underglow mode.
+function ugWhyText() {
+  const car = st && st.car, rc = st && st.rc;
+  const generic = "Shown whenever the lights are on and no channel on the RC screen is set to Underglow mode.";
+  if (!car || !car.underglowBy) return generic;
+  const fitted = typeof car.underglowAux === "number";
+  let why;
+  if (fitted) {
+    const i = car.underglowAux, pos = rc && rc.aux ? rc.aux[i] : null;
+    const sw = cfg && cfg.underglow && cfg.underglow.switch;
+    why = "Not in use: " + auxName(i, rc && rc.protocol === "PWM") + " is set to Underglow mode on the RC screen, so its switch" +
+      (typeof pos === "number" ? " picks the effect (position " + (pos + 1) +
+        (sw ? ": " + label(UG_FX_LABELS, sw[pos] || "off") : "") + ")" : " picks the effect") +
+      ". Change the positions' effects there, or set that channel to something else to use this setting.";
+  } else {
+    why = "In use: no channel on the RC screen is set to Underglow mode, so the underglow shows this whenever the lights are on.";
+  }
+  if (car.underglowBy === "lightsOff") why = "The main lights are off, so the underglow is dark. " + why;
+  else if (car.underglowBy === "featureOff") why = "The underglow is switched off in Setup > Features, so it stays dark. " + why;
+  else if (car.underglowBy === "preview") why = "Showing the effect from Try an effect. " + why;
+  return why;
+}
+function updateUgWhy() {
+  const t = ugWhyText();
+  document.querySelectorAll("[data-ugwhy]").forEach(p => { if (p.textContent !== t) p.textContent = t; });
+}
+
+// Where the underglow's effect comes from, for the "Now:" line
+const UG_BY_LABELS = {switch: "from the switch", noSwitch: "no switch", preview: "trying it", lightsOff: "lights off",
+  featureOff: "off in Setup"};
+
 // What the underglow is showing right now, from the car, and the Knob colour's hue following the knob
 function updateUgNow() {
-  const fx = st && st.car && st.car.underglow;
-  $("ugNow").textContent = fx && !$("ugCard").hidden ? "Now: " + label(UG_FX_LABELS, fx) : "";
+  const fx = st && st.car && st.car.underglow, by = st && st.car && UG_BY_LABELS[st.car.underglowBy];
+  $("ugNow").textContent = fx && !$("ugCard").hidden ? "Now: " + label(UG_FX_LABELS, fx) + (by ? " (" + by + ")" : "") : "";
+  updateUgWhy();
   if (!cfg || !board || $("ugCard").hidden) return;
   const knob = ugColourOpen === "underglowManual" ? ugKnobHue() : null;
   if ((knob === null) !== (ugHueField === null)) {
@@ -1656,15 +1706,17 @@ function renderRc() {
   // A PWM receiver's CH3 and CH4 are AUX1 and AUX2 (a two-wire board's second wire, when set to Aux 1, is AUX1)
   const pwmAux = twoWire() ? (wire2Aux() ? 1 : 0) : 2;
   const numAux = !rc ? 0 : rc.raw ? Math.min(5, rc.channels - 3) : rc.protocol === "PWM" ? pwmAux : 0;
-  $("auxCard").hidden = numAux <= 0;
+  // The underglow's mode without a switch goes under the switches, so the card shows whenever there's an underglow
+  const ugFitted = !!(cfg.underglow && cfg.outputs.underglow && cfg.outputs.underglow.count);
+  $("auxCard").hidden = numAux <= 0 && !(rc && ugFitted);
   $("learn").hidden = !!learn;
   $("learnHint").hidden = $("learnBtns").hidden = !learn;
   if (!rc) return;
-  if (numAux > 0) {
-    const rows = [];
-    for (let i = 0; i < numAux; i++) rows.push(auxRow(i, rc.protocol === "PWM"));
-    $("auxRows").replaceChildren(...rows);
-  }
+  const rows = [];
+  for (let i = 0; i < numAux; i++) rows.push(auxRow(i, rc.protocol === "PWM"));
+  $("auxRows").replaceChildren(...rows);
+  $("auxNoSwitch").replaceChildren(...(ugFitted ? [h("h3", null, "Underglow without a switch"), ugNoSwitchField(),
+    ugWhyLine()] : []));
   updateRc();
 }
 
@@ -1795,7 +1847,7 @@ function auxRow(i, pwm) {
     select(["hue", "brightness"], cfg.underglow.knob || "hue", {hue: "Turns the hue", brightness: "Turns brightness"},
       v => change({underglow: {knob: v}}));
   return h("div", {class: "stack"},
-    h("div", {class: "head"}, h("h3", null, "AUX" + (i + 1) + (pwm && twoWire() ? " (second wire)" : " (CH" + (i + (pwm ? 3 : 4)) + ")")), live),
+    h("div", {class: "head"}, h("h3", null, auxName(i, pwm)), live),
     h("div", {class: showPositions || knob ? "auxsel" : "stack"}, fn, showPositions && positions, knob),
     a.fn !== "none" && hint,
     a.fn === "underglow" && cfg.underglow && ugPositionRows(i, a));
@@ -1808,6 +1860,7 @@ function updateRc() {
   $("rxLink").hidden = !rc || !rc.link;
   if (rc && rc.link) $("rxLink").textContent = linkText(rc);
   if (!rc) return;
+  updateUgWhy();
   $("revBars").replaceChildren(...(rc.raw ? liveBars().slice(0, 2) : []));
   if (!rc.raw) {
     $("pwmBars").replaceChildren(...liveBars());
