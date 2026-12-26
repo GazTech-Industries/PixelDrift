@@ -9,7 +9,7 @@
 //        (also /apple-touch-icon-precomposed.png, which iPhones ask for anyway)
 // Anything else that isn't /api/ is redirected to /.
 //
-// API (all JSON):
+// API (all JSON). Reboot, reset, exit, update and rollback refuse (403) a web page from another site:
 //   GET  /api/config     the current settings. A Wi-Fi password shows as "********", and
 //                        sending "********" back leaves the password as it is.
 //   POST /api/config     change settings. Any part of config.json can be sent; keys that are
@@ -18,6 +18,8 @@
 //   GET  /config.json    the settings as a file download (export), named after the loaded
 //                        profile if there is one. Import is a POST /api/config.
 //   GET  /api/status     firmware, Wi-Fi and live car readings; "boot" changes at every start.
+//                        "unsaved" is true while a change isn't in config.json yet, and "saveFailed"
+//                        once writing it hasn't worked (it's tried again every 30 s).
 //                        "power" is the LED power limit: {"ma":1400,"wantMa":2600,"limitMa":2000,
 //                        "carPct":100,"extraPct":45}, the estimated current as sent and without the
 //                        limit (LEDs + board), and the car lamps' and underglow / spectator bar's
@@ -112,6 +114,7 @@ namespace {
 constexpr const char* PASSWORD_MASK = "********";
 
 constexpr uint32_t SAVE_DELAY_MS     = 1000;   // save this long after the last change
+constexpr uint32_t SAVE_RETRY_MS     = 30000;  // if it couldn't be written, try again this much later
 constexpr uint32_t ACTION_DELAY_MS   = 500;    // let the reply reach the phone before Wi-Fi goes
 constexpr uint32_t STATION_POLL_MS   = 250;    // how often to check for a phone during the window
 constexpr size_t   MAX_POST_BYTES    = 16384;  // a full config.json is about 7 KB with 64 lamps
@@ -136,7 +139,7 @@ constexpr uint8_t  NO_OUTPUT         = 0xFF;
 constexpr uint32_t LIVE_MS           = 100;    // how often /api/live sends the readings
 constexpr size_t   LIVE_MAX_WAITING  = 2;      // skip a reading while a phone is this far behind
 constexpr uint32_t LIVE_RETRY_MS     = 1000;   // the page reconnects this soon if the stream drops
-constexpr uint32_t LIVE_STUCK_MS     = 3000;   // drop the listeners if they stay behind this long
+constexpr uint32_t LIVE_STUCK_MS     = 3000;   // drop a listener that hasn't answered for this long
 constexpr uint32_t UPDATE_STALE_MS   = 15000;  // an upload that has sent nothing for this long is dropped
 
 // The access point's address. Set up like the ESCape32 Wi-Fi link: the board is the gateway and
@@ -201,7 +204,8 @@ Config pending;
 bool   havePending = false;
 Config bootConfig;          // the settings the board started with (for "needs a reboot")
 bool   saveDue = false;
-uint32_t lastChangeMs = 0;
+bool   saveFailed = false;   // the last try didn't work, so the change isn't in config.json yet
+uint32_t lastChangeMs = 0;   // the last change, or the last failed save
 Config profileScratch;      // web task only: settings on their way to or from a profile file
 
 struct Locked {
@@ -431,6 +435,7 @@ void statusJson(JsonDocument& doc) {
         Locked l;
         doc["rebootNeeded"] = configNeedsReboot(bootConfig, latest());
         doc["unsaved"] = havePending || saveDue;
+        doc["saveFailed"] = saveFailed;
     }
     doc["previewLights"] = previewLights.load();
     doc["identify"] = identifyAt(millis(), nullptr);
@@ -445,9 +450,10 @@ void handleStatus(AsyncWebServerRequest* request) {
 
 // The live readings for pages listening on /api/live. Called from webLoop.
 // A phone that walks out of range, sleeps or drops the connection without closing it stops
-// taking readings, and its queue fills up. That's skipped readings for every page, so if they
-// stay behind for LIVE_STUCK_MS every listener is dropped: a page that's still open reconnects
-// a second later (and polls meanwhile), and the stale connection and its queue are freed.
+// taking readings, and its queue fills up. That's skipped readings for every page, until the TCP
+// library drops that connection after LIVE_STUCK_MS without an answer (see live.onConnect).
+// Never call live.close(): each connection it closes takes itself off the list that close() is
+// walking through, so it reads freed memory and can restart the board (ESPAsyncWebServer 3.12.1).
 void sendLive(uint32_t now) {
     if (live.count() == 0) {
         liveBehindMs = 0;
@@ -457,8 +463,7 @@ void sendLive(uint32_t now) {
         if (liveBehindMs == 0) {
             liveBehindMs = now | 1;   // never 0, which means "keeping up"
         } else if (now - liveBehindMs >= LIVE_STUCK_MS) {
-            logOut->printf("[web] /api/live: %u page(s) stopped taking readings, dropping them\n", unsigned(live.count()));
-            live.close();
+            logOut->printf("[web] /api/live: a page has stopped taking readings (%u listening)\n", unsigned(live.count()));
             liveBehindMs = 0;
         }
         return;
@@ -510,7 +515,29 @@ void handlePreview(AsyncWebServerRequest* request, JsonVariant& json) {
     sendOk(request);
 }
 
+void sendError(AsyncWebServerRequest* request, int code, const String& error) {
+    JsonDocument doc;
+    doc["ok"] = false;
+    doc["error"] = error;
+    sendJson(request, code, doc);
+}
+
+// True if a browser sent this for a page that isn't the car's. Any web page open on a phone that's on
+// the car's Wi-Fi can send a plain POST here without the browser asking first, so the requests that
+// don't need JSON (reset, reboot, Done, firmware) check. Browsers name the page's site in "Origin";
+// tools (curl, tools/ota_upload.py) don't send it, and are let through.
+bool fromAnotherSite(AsyncWebServerRequest* request) {
+    if (!request->hasHeader("Origin")) return false;
+    const String origin = request->header("Origin");
+    if (!origin.startsWith("http://")) return true;
+    const String site = origin.substring(7);
+    return site != WiFi.softAPIP().toString() && !dnsNameIsOurs(site.c_str(), apSsid);
+}
+
+constexpr const char* OTHER_SITE_ERROR = "Only the car's own page can do that";
+
 void queueAction(AsyncWebServerRequest* request, Action a) {
+    if (fromAnotherSite(request)) return sendError(request, 403, OTHER_SITE_ERROR);
     actionAtMs = millis() + ACTION_DELAY_MS;
     action = a;
     sendOk(request);
@@ -523,16 +550,10 @@ AsyncWebServerRequest* updateOwner = nullptr;
 String   updateError;
 uint32_t updateLastMs = 0;
 
-void sendError(AsyncWebServerRequest* request, int code, const String& error) {
-    JsonDocument doc;
-    doc["ok"] = false;
-    doc["error"] = error;
-    sendJson(request, code, doc);
-}
-
 void handleUpdateBody(AsyncWebServerRequest* request, uint8_t* data, size_t len, size_t index, size_t total) {
     const uint32_t now = millis();
     if (index == 0) {
+        if (fromAnotherSite(request)) return;   // refused at the end
         if (updateOwner != nullptr && now - updateLastMs < UPDATE_STALE_MS) return;   // busy: refused at the end
         if (updateOwner != nullptr) otaAbort();   // an old upload that went quiet
         updateOwner = request;
@@ -554,6 +575,7 @@ void handleUpdateBody(AsyncWebServerRequest* request, uint8_t* data, size_t len,
 }
 
 void handleUpdateDone(AsyncWebServerRequest* request) {
+    if (fromAnotherSite(request)) return sendError(request, 403, OTHER_SITE_ERROR);
     if (updateOwner != request) {
         sendError(request, otaBusy() ? 409 : 400, otaBusy() ? "Another update is being sent" : "No firmware arrived");
         return;
@@ -688,6 +710,16 @@ void handleFavicon(AsyncWebServerRequest* request) {
     sendAppFile(request, "image/x-icon", UI_FAVICON_ICO, UI_FAVICON_ICO_LEN, false);   // 16, 32 and 48 px
 }
 
+// Refuses a request sent in chunks, whose length isn't known up front. Browsers, curl and
+// tools/ota_upload.py all give a length. ESPAsyncWebServer 3.12.1 can write past the end of its
+// buffer when a chunked request's X-Expected-Entity-Length is smaller than its body. Added before
+// the API's handlers, so it's asked first.
+class ChunkedRefuser : public AsyncWebHandler {
+public:
+    bool canHandle(AsyncWebServerRequest* request) const override { return request->hasHeader("Transfer-Encoding"); }
+    void handleRequest(AsyncWebServerRequest* request) override { sendError(request, 411, "Send the request with its length"); }
+};
+
 // The DNS server: answers the car's own names and the phones' internet checks, and nothing else
 // (see dns_reply.h). Replies are built on AsyncUDP's task; apSsid doesn't change while it runs.
 void startDns() {
@@ -701,8 +733,7 @@ void startDns() {
 }
 
 void wifiOff(const char* why) {
-    live.close();
-    server.end();
+    server.end();   // pages still on /api/live are dropped by the TCP library (see sendLive)
     dns.close();
     WiFi.softAPdisconnect(true);
     WiFi.mode(WIFI_OFF);
@@ -725,6 +756,7 @@ bool applyPending() {
     config = pending;
     havePending = false;
     saveDue = true;
+    saveFailed = false;   // a new change gets a normal try
     lastChangeMs = millis();
     return true;
 }
@@ -734,7 +766,8 @@ void saveNow() {
     {
         Locked l;   // configSave() tidies `config` in place before writing it
         ok = configSave();
-        saveDue = false;
+        saveDue = saveFailed = !ok;   // keep trying, and the page says "Not saved" meanwhile
+        lastChangeMs = millis();
     }
     logOut->println(ok ? "[web] saved config.json" : "[web] couldn't save config.json");
 }
@@ -827,6 +860,7 @@ void webBegin(Print& log, WebStatusFiller status) {
     server.on("/icon-512.png", HTTP_GET | HTTP_HEAD, handleIcon512);
     server.on("/apple-touch-icon.png", HTTP_GET | HTTP_HEAD, handleAppleIcon);
     server.on("/apple-touch-icon-precomposed.png", HTTP_GET | HTTP_HEAD, handleAppleIcon);
+    server.addHandler(new ChunkedRefuser());
     server.on("/api/config", HTTP_GET, handleGetConfig);
     AsyncCallbackJsonWebHandler& post = server.on("/api/config", HTTP_POST, handlePostConfig);
     post.setMaxContentLength(MAX_POST_BYTES);
@@ -847,7 +881,10 @@ void webBegin(Print& log, WebStatusFiller status) {
         if (!otaCanGoBack()) return sendError(r, 400, "There's no other firmware to go back to");
         queueAction(r, ACTION_ROLLBACK);
     });
-    live.onConnect([](AsyncEventSourceClient* client) { client->send("hello", nullptr, 0, LIVE_RETRY_MS); });
+    live.onConnect([](AsyncEventSourceClient* client) {
+        client->client()->setAckTimeout(LIVE_STUCK_MS);   // drop just this page if it stops answering
+        client->send("hello", nullptr, 0, LIVE_RETRY_MS);
+    });
     server.addHandler(&live);
     // Internet checks, as the ExpressLRS page answers them (see AP_IP). Windows: its check goes to
     // logout.net, so Windows sees a sign-in network with no internet. Android's /generate_204,
@@ -883,6 +920,7 @@ bool webLoop() {
             wifiState = WIFI_STATE_CONFIG;
             logOut->println("[wifi] phone joined, config mode (Wi-Fi stays on until Done or a power cycle)");
         } else if (now - apStartMs >= apWindowMs) {
+            if (saveDue) saveNow();   // a brightness just set with the Steering dimmer: nothing saves it later
             wifiOff("nobody joined");
             return false;
         }
@@ -890,7 +928,9 @@ bool webLoop() {
 
     const bool changed = applyPending();
     if (changed) logOut->println("[web] settings changed");
-    if (saveDue && now - lastChangeMs >= SAVE_DELAY_MS) saveNow();
+    // millis() again, not `now`: applyPending() can set lastChangeMs a millisecond after `now`, and
+    // then the difference wraps round to a huge number and every step of a slider would be saved
+    if (saveDue && millis() - lastChangeMs >= (saveFailed ? SAVE_RETRY_MS : SAVE_DELAY_MS)) saveNow();
 
     const uint8_t a = action;
     if (a != ACTION_NONE && int32_t(now - actionAtMs) >= 0) {
