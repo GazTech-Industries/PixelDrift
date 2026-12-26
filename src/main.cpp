@@ -9,8 +9,8 @@
 //   MAJOR a breaking change, e.g. old config.json or profiles no longer load (MINOR and FIX go to 0)
 // The build date comes from tools/build_date.py at build time.
 #define VERSION_MAJOR 1
-#define VERSION_MINOR 20
-#define VERSION_FIX 2
+#define VERSION_MINOR 24
+#define VERSION_FIX 25
 
 #include <Arduino.h>
 #define FASTLED_INTERNAL //Supress FastLED pragma warning
@@ -2256,12 +2256,30 @@ void serviceHighBeams(uint8_t state){
 }
 
 uint16_t turboCounter = 0;
+// The flame moves on one step (a new random colour, turboCounter + 1) this often, so it looks the same
+// however long the LED strips are: a loop takes well under 1 ms with short ones
+const uint32_t TURBO_STEP_MS = 3;
 
+// The turbo flame: flickers around the Exhaust colour's hue, with its saturation. Its brightness follows
+// the throttle, not the Exhaust colour, but an Exhaust colour with no brightness means no flame.
 void serviceTurboMode(){
+    const CHSV exhaustColor = cfgColour(pixeldrift::COL_EXHAUST);
+    if (exhaustColor.val == 0){
+        setLampsToColor(EXHAUST, offColor);
+        return;
+    }
+    static CHSV flame = offColor;
+    static uint32_t lastStepMs = 0;
+    const uint32_t now = millis();
+    const uint32_t sinceStepMs = now - lastStepMs;
+    if (sinceStepMs < TURBO_STEP_MS){
+        setLampsToColor(EXHAUST, flame);
+        return;
+    }
+    lastStepMs = sinceStepMs < 2 * TURBO_STEP_MS ? lastStepMs + TURBO_STEP_MS : now;
 
     uint16_t randomFlash = 10000;
     static uint16_t randomblue = 500;
-    const CHSV exhaustColor = cfgColour(pixeldrift::COL_EXHAUST);
     uint16_t randomValue = random(0, throttlePercent * exhaustColor.val);
     uint8_t RandomValMap = map(randomValue, 0 , 100 * exhaustColor.val, 20, 255);
     int exhaustHue;
@@ -2281,7 +2299,7 @@ void serviceTurboMode(){
         exhaustHue = random(130, 155);
     }
     else{
-        exhaustHue = random(0, 35);
+        exhaustHue = exhaustColor.hue - 20 + random(0, 35);   // 0..34 at the default Exhaust hue, 20
     } 
     
     if (turboCounter > randomFlash ){
@@ -2292,9 +2310,9 @@ void serviceTurboMode(){
     int exhaustSat = exhaustColor.sat;
     uint8_t exhaustSatMap = exhaustSat;  
 
-    CHSV tempColor = CHSV(exhaustHue, exhaustSatMap, RandomValMap);
+    flame = CHSV(exhaustHue, exhaustSatMap, RandomValMap);
 
-    setLampsToColor(EXHAUST, tempColor);
+    setLampsToColor(EXHAUST, flame);
     turboCounter++;
     #if defined(DEBUG_PRINT)
         Terminal.print("H:");
