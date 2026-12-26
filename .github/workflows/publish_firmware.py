@@ -11,7 +11,8 @@ so the artifact's name is lost. Each build therefore also ships firmware-info.js
 For each board this writes
     firmware/<board>/pixeldrift-<board>-v<version>.bin          (app: update over Wi-Fi)
     firmware/<board>/pixeldrift-<board>-v<version>-factory.bin  (everything: flash at 0x0)
-and removes that board's older .bin files (they stay in git history). It also rewrites
+and removes that board's older .bin files (they stay in git history). Firmware of boards that aren't
+built any more goes too, so the folder only offers the latest build. It also rewrites
 firmware/VERSION and firmware/README.md.
 """
 
@@ -74,6 +75,19 @@ def main():
     if not boards:
         print("artifacts dir holds:", sorted(os.listdir(artifacts)))
         sys.exit("no firmware artifacts found")
+    # boards platformio.ini no longer builds (the publish job only runs when every board built)
+    built = {board for board, _, _ in boards}
+    for board in sorted(os.listdir(out)):
+        folder = os.path.join(out, board)
+        if board in built or not os.path.isdir(folder):
+            continue
+        for old in os.listdir(folder):
+            if old.startswith(f"pixeldrift-{board}-") and old.endswith(".bin"):
+                os.remove(os.path.join(folder, old))
+        if not os.listdir(folder):
+            os.rmdir(folder)
+        print(f"{board}: not built any more, old firmware removed")
+
     version = boards[0][1]
     with open(os.path.join(out, "VERSION"), "w") as f:
         f.write(version + "\n")
