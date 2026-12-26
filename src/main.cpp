@@ -1975,7 +1975,8 @@ void updateSerialRcValues(){
 
 // Two-wire boards: when the RC page moves the second wire between steering and Aux 1, both start
 // afresh, so the one it left reads as unplugged (steering straight, Aux 1 not a switch) and the one
-// it joined learns its neutral again from its first pulses, as at power-up.
+// it joined learns its neutral again from its first pulses, as at power-up. With learning at power-up
+// off (rc.learnCentre), steering takes the saved centre, or 1500 us, instead.
 void PwmRC_checkWire2Changed(){
     #if defined (PWM_TWO_WIRES)
         static uint8_t last = pixeldrift::config.rc.pwmWire2;
@@ -1985,6 +1986,13 @@ void PwmRC_checkWire2Changed(){
         pwmCh[PWM_AUX1]     = PwmChannel();
         // Skip pulses already counted on the wire, so the first one read is a new one
         pwmCh[last == pixeldrift::PWM_WIRE2_AUX1 ? PWM_AUX1 : PWM_STEERING].lastCount = Pwm_rx.data(1).count;
+        if (!pixeldrift::config.rc.learnCentre){
+            PwmChannel& c = pwmCh[PWM_STEERING];
+            uint16_t saved = 0;
+            c.fromSaved = PwmRC_savedNeutral(PWM_STEERING, saved);
+            c.neutralUs = c.fromSaved ? saved : PWM_NEUTRAL_US;
+            c.learnLeft = 0;
+        }
         pwmAuxLive[0] = false;
         steeringAngle = 0;
         Terminal.printf("PWM second wire (%s) is now %s\n", RC_INPUT_PIN_LABELS[1],
