@@ -57,10 +57,24 @@ void readNum(JsonVariantConst v, T& out) {
     if (v.is<T>()) out = v.as<T>();
 }
 
+// Copies as much of `in` as fits, in whole characters. Accents, Japanese and emoji take 2 to 4 bytes each, and
+// one cut in the middle reaches the page as a "?", so a profile's name there wouldn't match its file any more.
+void copyText(char* out, const char* in, size_t len) {
+    strlcpy(out, in, len);
+    const size_t n = strlen(out);
+    size_t last = n;   // where the last character starts
+    while (last > 0 && (uint8_t(out[last - 1]) & 0xC0) == 0x80) last--;
+    if (last == 0) return;
+    last--;
+    const uint8_t lead = out[last];
+    const size_t size = lead >= 0xF0 ? 4 : lead >= 0xE0 ? 3 : lead >= 0xC0 ? 2 : 1;
+    if (n - last < size) out[last] = '\0';
+}
+
 void readStr(JsonVariantConst v, char* out, size_t len) {
     const char* s = v.as<const char*>();
     if (s == nullptr) return;
-    strlcpy(out, s, len);
+    copyText(out, s, len);
 }
 
 void hsvToJson(const Hsv& c, JsonArray arr) {
@@ -80,6 +94,25 @@ void hsvFromJson(JsonVariantConst v, Hsv& c) {
 template <typename T>
 T clampTo(T v, T lo, T hi) {
     return v < lo ? lo : (v > hi ? hi : v);
+}
+
+// Writes `doc` to `path`, by way of `tmpPath`. The old file is only replaced once the new one is known to be
+// whole, and in one step (LittleFS's rename), so a failed write or a power cut leaves the old file or the new
+// one, never neither. False, with the old file untouched, if it couldn't be written.
+bool writeJsonFile(const JsonDocument& doc, const char* tmpPath, const char* path) {
+    if (doc.overflowed()) return false;   // memory ran out while it was built, so some settings are missing
+    const size_t want = measureJson(doc);
+    File f = LittleFS.open(tmpPath, "w");
+    if (!f) return false;
+    const size_t written = serializeJson(doc, f);
+    f.close();
+    // Writes are buffered, so one that fails as the file closes only shows in the size of the file
+    f = LittleFS.open(tmpPath, "r");
+    const bool whole = f && written == want && f.size() == want;
+    if (f) f.close();
+    if (whole && LittleFS.rename(tmpPath, path)) return true;
+    LittleFS.remove(tmpPath);
+    return false;
 }
 
 // Why a pin can't be used for LEDs on this board, or nullptr if it can.
@@ -557,7 +590,13 @@ void configFromJson(Config& cfg, JsonVariantConst root) {
         strlcpy(name, w["ssid"].as<const char*>(), sizeof name);
         wifiSuffixFromSsid(name, cfg.wifi.suffix);
     }
-    readStr(w["password"], cfg.wifi.password, sizeof(cfg.wifi.password));
+    // Only one the network can use: empty (open), or 8 to WIFI_PASS_MAX characters. Any other is ignored and the
+    // one in use stays: cutting it short would lock the driver out, dropping it would open the network.
+    const char* pass = w["password"];
+    const size_t passLen = pass != nullptr ? strlen(pass) : 0;
+    if (pass != nullptr && (passLen == 0 || (passLen >= WIFI_PASS_MIN && passLen <= WIFI_PASS_MAX))) {
+        strlcpy(cfg.wifi.password, pass, sizeof cfg.wifi.password);
+    }
     readNum(w["apWindowS"], cfg.wifi.apWindowS);
 
     const char* menu = root["page"]["menu"];
@@ -692,7 +731,7 @@ void configValidate(Config& cfg) {
     }
     cfg.wifi.password[WIFI_PASS_LEN - 1] = '\0';
     // WPA2 needs 8+ characters; anything shorter is treated as an open network.
-    if (strlen(cfg.wifi.password) < 8) cfg.wifi.password[0] = '\0';
+    if (strlen(cfg.wifi.password) < WIFI_PASS_MIN) cfg.wifi.password[0] = '\0';
     cfg.wifi.apWindowS = clampTo<uint16_t>(cfg.wifi.apWindowS, 10, 600);
     cfg.power.limitMa = clampTo<uint16_t>(cfg.power.limitMa, 0, POWER_LIMIT_MAX_MA);
     cfg.power.boardMa = clampTo<uint16_t>(cfg.power.boardMa, 0, POWER_BOARD_MAX_MA);
@@ -751,18 +790,7 @@ bool configSave() {
 
     JsonDocument doc;
     configToJson(config, doc);
-
-    File f = LittleFS.open(CONFIG_TMP_PATH, "w");
-    if (!f) return false;
-    const size_t written = serializeJson(doc, f);
-    f.close();
-    if (written == 0) {
-        LittleFS.remove(CONFIG_TMP_PATH);
-        return false;
-    }
-    // Swap in the new file only once it's fully written, so a power cut can't leave half a config.
-    LittleFS.remove(CONFIG_PATH);
-    return LittleFS.rename(CONFIG_TMP_PATH, CONFIG_PATH);
+    return writeJsonFile(doc, CONFIG_TMP_PATH, CONFIG_PATH);
 }
 
 void configFactoryReset() {
@@ -874,7 +902,7 @@ void profilePath(uint8_t slot, char* buf, size_t len) {
 }
 
 // The name of the profile in `slot`. False if the slot is empty or its file can't be read.
-bool profileNameAt(uint8_t slot, char* name, size_t len) {
+bool profileNameAt(uint8_t slot, char name[PROFILE_NAME_LEN]) {
     name[0] = '\0';
     if (!fsMounted) return false;
     char path[24];
@@ -888,15 +916,14 @@ bool profileNameAt(uint8_t slot, char* name, size_t len) {
     const DeserializationError err = deserializeJson(doc, f, DeserializationOption::Filter(filter));
     f.close();
     if (err) return false;
-    readStr(doc["name"], name, len);
-    return name[0] != '\0';
+    return profileTidyName(doc["name"], name);   // as profileFind()'s callers have it
 }
 
 // The slot holding a profile called `name` (ignoring case), or MAX_PROFILES if there isn't one
 uint8_t profileFind(const char* name) {
     char n[PROFILE_NAME_LEN];
     for (uint8_t i = 0; i < MAX_PROFILES; i++) {
-        if (profileNameAt(i, n, sizeof n) && strcasecmp(n, name) == 0) return i;
+        if (profileNameAt(i, n) && strcasecmp(n, name) == 0) return i;
     }
     return MAX_PROFILES;
 }
@@ -943,7 +970,7 @@ bool profileTidyName(const char* in, char out[PROFILE_NAME_LEN]) {
     out[0] = '\0';
     if (in == nullptr) return false;
     while (*in == ' ') in++;
-    strlcpy(out, in, PROFILE_NAME_LEN);
+    copyText(out, in, PROFILE_NAME_LEN);
     size_t n = strlen(out);
     while (n > 0 && out[n - 1] == ' ') out[--n] = '\0';
     return n > 0;
@@ -952,7 +979,7 @@ bool profileTidyName(const char* in, char out[PROFILE_NAME_LEN]) {
 void profileList(ProfileList& out) {
     out.count = 0;
     for (uint8_t i = 0; i < MAX_PROFILES; i++) {
-        if (profileNameAt(i, out.names[out.count], PROFILE_NAME_LEN)) out.count++;
+        if (profileNameAt(i, out.names[out.count])) out.count++;
     }
 }
 
@@ -983,9 +1010,16 @@ const char* profileSave(const Config& cfg, const char* rawName) {
     if (!fsMounted) return "The board's storage isn't working";
 
     uint8_t slot = profileFind(name);
+    char path[24];
     if (slot == MAX_PROFILES) {   // a new one goes in the first free slot
+        for (slot = 0; slot < MAX_PROFILES; slot++) {
+            profilePath(slot, path, sizeof path);
+            if (!LittleFS.exists(path)) break;
+        }
+    }
+    if (slot == MAX_PROFILES) {   // or in place of a damaged one, which the page doesn't list
         char n[PROFILE_NAME_LEN];
-        for (slot = 0; slot < MAX_PROFILES && profileNameAt(slot, n, sizeof n); slot++) {}
+        for (slot = 0; slot < MAX_PROFILES && profileNameAt(slot, n); slot++) {}
         if (slot == MAX_PROFILES) return "There's no room for another profile. Delete one first.";
     }
 
@@ -1002,18 +1036,8 @@ const char* profileSave(const Config& cfg, const char* rawName) {
     doc["name"] = name;
     doc["config"] = settings;
 
-    File f = LittleFS.open(PROFILE_TMP_PATH, "w");
-    if (!f) return "Couldn't write the profile";
-    const size_t written = serializeJson(doc, f);
-    f.close();
-    char path[24];
     profilePath(slot, path, sizeof path);
-    if (written == 0) {
-        LittleFS.remove(PROFILE_TMP_PATH);
-        return "Couldn't write the profile";
-    }
-    LittleFS.remove(path);
-    if (!LittleFS.rename(PROFILE_TMP_PATH, path)) return "Couldn't write the profile";
+    if (settings.overflowed() || !writeJsonFile(doc, PROFILE_TMP_PATH, path)) return "Couldn't write the profile";
     logOut->printf("[config] saved profile \"%s\" as %s\n", name, path);
     recentUpdate(name, true);
     return nullptr;
@@ -1049,7 +1073,7 @@ const char* profileLoad(const char* rawName, Config& cfg) {
     cfg.battery = battery;
     cfg.ledDriver = ledDriver;
     cfg.onboardLed = onboardLed;
-    readStr(doc["name"], cfg.profile, sizeof(cfg.profile));
+    profileTidyName(doc["name"], cfg.profile);
     configValidate(cfg);
     logOut->printf("[config] loaded profile \"%s\" from %s\n", cfg.profile, path);
     recentUpdate(cfg.profile, true);
