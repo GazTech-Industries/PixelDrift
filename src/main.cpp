@@ -9,8 +9,8 @@
 //   MAJOR a breaking change, e.g. old config.json or profiles no longer load (MINOR and FIX go to 0)
 // The build date comes from tools/build_date.py at build time.
 #define VERSION_MAJOR 1
-#define VERSION_MINOR 20
-#define VERSION_FIX 2
+#define VERSION_MINOR 24
+#define VERSION_FIX 5
 
 #include <Arduino.h>
 #define FASTLED_INTERNAL //Supress FastLED pragma warning
@@ -1862,6 +1862,9 @@ void updatePwmRcValues(){
     if (newSteering && !PwmRC_learning(PWM_STEERING)){
         // Only from a real pulse, so a car with no steering lead reads straight
         steeringAngle = applyDeadband(PwmRC_percent(PWM_STEERING), pixeldrift::config.rc.steeringDeadband) * 0.9f;  // -90..90
+    }
+    else if (millis() - pwmCh[PWM_STEERING].lastMs >= RC_LOST_MS){
+        steeringAngle = 0;   // the steering lead came off (the throttle still works): straight, not stuck in a turn
     }
     if (newThrottle){
         throttlePercent = lroundf(applyDeadband(PwmRC_percent(PWM_THROTTLE), pixeldrift::config.rc.throttleDeadband));
