@@ -10,7 +10,7 @@
 // The build date comes from tools/build_date.py at build time.
 #define VERSION_MAJOR 1
 #define VERSION_MINOR 24
-#define VERSION_FIX 0
+#define VERSION_FIX 7
 
 #include <Arduino.h>
 #define FASTLED_INTERNAL //Supress FastLED pragma warning
@@ -1272,6 +1272,7 @@ void SerialRC_remeasureNeutral(){
 // Re-measures neutral if config.json's serial ranges (rc.cal) differ from the last ones seen.
 // Call after the page changes settings.
 void SerialRC_checkRangesChanged(){
+    if (pixeldrift::config.rc.protocol != rcProtocol) return;   // for the next receiver type, after a reboot
     static uint16_t lastLow[pixeldrift::MAX_RC_CHANNELS], lastHigh[pixeldrift::MAX_RC_CHANNELS];
     static bool have = false;
     bool changed = false;
@@ -1293,8 +1294,10 @@ CarStates carStatePrev[pixeldrift::MAX_RC_CHANNELS];
 #include <driver/gpio.h>
 
 // Applies each channel's calibration (low / high reading) from config.json.
-// Safe to call again after the calibration changes.
+// Safe to call again after the calibration changes. Once the page picks another receiver type the
+// ranges are for that one, so the receiver still in use until the reboot keeps the ones it has.
 void SerialRC_SetChannelLimts(){
+    if (pixeldrift::config.rc.protocol != rcProtocol) return;
     for (uint8_t ch = 0; ch < pixeldrift::MAX_RC_CHANNELS; ch++){
         SerialRC_setRange(ch, pixeldrift::config.rc.low[ch], pixeldrift::config.rc.high[ch]);
     }
