@@ -3056,9 +3056,16 @@ static StatusLedState statusLedState(){
     return STATUS_DRIVING;
 }
 
+// Orange and purple are never dimmer than this: under it their second colour rounds to nothing, and
+// orange (no receiver signal) comes out as the red that means the power limit
+constexpr uint8_t STATUS_MIXED_MIN = 28;
+
 // The state's colour at brightness `level` (flashes and the breath included)
 static CRGB statusLedColour(StatusLedState state, uint8_t level){
     const uint32_t now = millis();
+    if (state == STATUS_UPDATING || state == STATUS_NO_RECEIVER || state == STATUS_RX_FAILSAFE){
+        level = max(level, STATUS_MIXED_MIN);
+    }
     switch (state){
         case STATUS_UPDATING:     return CHSV(200, 255, (now / 100) % 2 ? level : 0);
         case STATUS_POWER_LIMIT:  return CHSV(0, 255, level);
@@ -3107,10 +3114,15 @@ static void serviceStatusLed(){
     if (!onStrip){
         return;
     }
-    // Its own brightness: FastLED's brightness (the cap) scales it down again when it's sent
-    const uint8_t cap = pixeldrift::config.maxBrightness;
-    const uint32_t want = cap == 0 ? 0 : (uint32_t(brightness) * 255 + cap - 1) / cap;
-    const CRGB colour = statusLedColour(state, want > 255 ? 255 : uint8_t(want));
+    // Its own brightness: FastLED's brightness (the cap) takes each channel x (cap + 1) / 256 when it's
+    // sent, so it's raised by that first. Not past 255, where the whole colour is scaled to fit.
+    const uint16_t capScale = uint16_t(pixeldrift::config.maxBrightness) + 1;
+    CRGB colour = statusLedColour(state, brightness);
+    const uint32_t top = max(colour.r, max(colour.g, colour.b));
+    for (uint8_t c = 0; c < 3; c++){
+        const uint32_t v = colour.raw[c];
+        colour.raw[c] = top * 256 > 255u * capScale ? v * 255 / top : (v * 256 + capScale - 1) / capScale;
+    }
     for (uint16_t i = 0; i < carLedCount && i < pixeldrift::config.lampCount; i++){
         if (carLamp(i).kind == STATUS){
             carleds[i] = colour;
