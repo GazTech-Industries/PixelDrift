@@ -10,7 +10,7 @@
 // The build date comes from tools/build_date.py at build time.
 #define VERSION_MAJOR 1
 #define VERSION_MINOR 24
-#define VERSION_FIX 21
+#define VERSION_FIX 22
 
 #include <Arduino.h>
 #define FASTLED_INTERNAL //Supress FastLED pragma warning
@@ -1862,10 +1862,12 @@ bool hazardsActive = false;
 // are switched on in config.json. A lost receiver signal counts as idle, like any stopped car.
 void updateHazardState(){
     const uint32_t now = millis();
-    if (!pixeldrift::config.features.hazards || !mainLightsOn() || carState[THROTTLE] != IDLING){
+    const bool idle = pixeldrift::config.features.hazards && mainLightsOn() && carState[THROTTLE] == IDLING;
+    if (!idle){
         hazardIdleStartMs = now;
     }
-    const bool idleTimedOut = (now - hazardIdleStartMs) >= pixeldrift::config.timings.hazardIdleMs;
+    // Checking idle too means a time of 0 starts them as soon as the car stops, not while it's driving
+    const bool idleTimedOut = idle && (now - hazardIdleStartMs) >= pixeldrift::config.timings.hazardIdleMs;
     if (idleTimedOut != hazardsActive){
         hazardsActive = idleTimedOut;
         hazardStartMs = now;
