@@ -713,7 +713,7 @@ void handleFavicon(AsyncWebServerRequest* request) {
 // Refuses a request sent in chunks, whose length isn't known up front. Browsers, curl and
 // tools/ota_upload.py all give a length. ESPAsyncWebServer 3.12.1 can write past the end of its
 // buffer when a chunked request's X-Expected-Entity-Length is smaller than its body. Added before
-// the other handlers, so it's asked first.
+// the API's handlers, so it's asked first.
 class ChunkedRefuser : public AsyncWebHandler {
 public:
     bool canHandle(AsyncWebServerRequest* request) const override { return request->hasHeader("Transfer-Encoding"); }
@@ -852,7 +852,6 @@ void webBegin(Print& log, WebStatusFiller status) {
     WiFi.setTxPower(AP_TX_POWER);   // see AP_TX_POWER
     startDns();
 
-    server.addHandler(new ChunkedRefuser());
     server.on("/", HTTP_GET | HTTP_HEAD, handleWelcome);
     server.on("/settings", HTTP_GET | HTTP_HEAD, handleIndex);
     server.on("/manifest.webmanifest", HTTP_GET | HTTP_HEAD, handleManifest);
@@ -861,6 +860,7 @@ void webBegin(Print& log, WebStatusFiller status) {
     server.on("/icon-512.png", HTTP_GET | HTTP_HEAD, handleIcon512);
     server.on("/apple-touch-icon.png", HTTP_GET | HTTP_HEAD, handleAppleIcon);
     server.on("/apple-touch-icon-precomposed.png", HTTP_GET | HTTP_HEAD, handleAppleIcon);
+    server.addHandler(new ChunkedRefuser());
     server.on("/api/config", HTTP_GET, handleGetConfig);
     AsyncCallbackJsonWebHandler& post = server.on("/api/config", HTTP_POST, handlePostConfig);
     post.setMaxContentLength(MAX_POST_BYTES);
