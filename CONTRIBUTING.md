@@ -59,6 +59,9 @@ Markdown files), and by hand from the Actions tab. A PR shows one check per boar
   board, whether the framework was reused or rebuilt, with a fingerprint of its libraries. Pushes
   to `dev-*` branches build too, so PRs into them start with a warm cache. If a cache ever looks
   wrong, delete it under Actions > Caches, or bump `FRAMEWORK_CACHE_SALT` in the workflow.
+- **PC tests:** the *PC tests* job runs every `test/<area>/run.py` and `tools/dns_reply_test.cpp`,
+  which need only Python and g++. Add a test as `test/<area>/run.py`, exiting with an error if it
+  fails, and it runs on every PR. To run one yourself: `python3 test/<area>/run.py`.
 - **Agents:** check a branch's build with the PR's checks, or with the Actions API
   (list the workflow runs for the branch, then read the failed job's log).
 - **Release dry run:** on a PR, the *Release and install page (dry run)* job runs the release and
