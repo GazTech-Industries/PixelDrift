@@ -9,7 +9,7 @@
 //        (also /apple-touch-icon-precomposed.png, which iPhones ask for anyway)
 // Anything else that isn't /api/ is redirected to /.
 //
-// API (all JSON):
+// API (all JSON). Reboot, reset, exit, update and rollback refuse (403) a web page from another site:
 //   GET  /api/config     the current settings. A Wi-Fi password shows as "********", and
 //                        sending "********" back leaves the password as it is.
 //   POST /api/config     change settings. Any part of config.json can be sent; keys that are
@@ -18,6 +18,8 @@
 //   GET  /config.json    the settings as a file download (export), named after the loaded
 //                        profile if there is one. Import is a POST /api/config.
 //   GET  /api/status     firmware, Wi-Fi and live car readings; "boot" changes at every start.
+//                        "unsaved" is true while a change isn't in config.json yet, and "saveFailed"
+//                        once writing it hasn't worked (it's tried again every 30 s).
 //                        "power" is the LED power limit: {"ma":1400,"wantMa":2600,"limitMa":2000,
 //                        "carPct":100,"extraPct":45}, the estimated current as sent and without the
 //                        limit (LEDs + board), and the car lamps' and underglow / spectator bar's
@@ -112,6 +114,7 @@ namespace {
 constexpr const char* PASSWORD_MASK = "********";
 
 constexpr uint32_t SAVE_DELAY_MS     = 1000;   // save this long after the last change
+constexpr uint32_t SAVE_RETRY_MS     = 30000;  // if it couldn't be written, try again this much later
 constexpr uint32_t ACTION_DELAY_MS   = 500;    // let the reply reach the phone before Wi-Fi goes
 constexpr uint32_t STATION_POLL_MS   = 250;    // how often to check for a phone during the window
 constexpr size_t   MAX_POST_BYTES    = 16384;  // a full config.json is about 7 KB with 64 lamps
@@ -201,7 +204,8 @@ Config pending;
 bool   havePending = false;
 Config bootConfig;          // the settings the board started with (for "needs a reboot")
 bool   saveDue = false;
-uint32_t lastChangeMs = 0;
+bool   saveFailed = false;   // the last try didn't work, so the change isn't in config.json yet
+uint32_t lastChangeMs = 0;   // the last change, or the last failed save
 Config profileScratch;      // web task only: settings on their way to or from a profile file
 
 struct Locked {
@@ -431,6 +435,7 @@ void statusJson(JsonDocument& doc) {
         Locked l;
         doc["rebootNeeded"] = configNeedsReboot(bootConfig, latest());
         doc["unsaved"] = havePending || saveDue;
+        doc["saveFailed"] = saveFailed;
     }
     doc["previewLights"] = previewLights.load();
     doc["identify"] = identifyAt(millis(), nullptr);
@@ -510,7 +515,29 @@ void handlePreview(AsyncWebServerRequest* request, JsonVariant& json) {
     sendOk(request);
 }
 
+void sendError(AsyncWebServerRequest* request, int code, const String& error) {
+    JsonDocument doc;
+    doc["ok"] = false;
+    doc["error"] = error;
+    sendJson(request, code, doc);
+}
+
+// True if a browser sent this for a page that isn't the car's. Any web page open on a phone that's on
+// the car's Wi-Fi can send a plain POST here without the browser asking first, so the requests that
+// don't need JSON (reset, reboot, Done, firmware) check. Browsers name the page's site in "Origin";
+// tools (curl, tools/ota_upload.py) don't send it, and are let through.
+bool fromAnotherSite(AsyncWebServerRequest* request) {
+    if (!request->hasHeader("Origin")) return false;
+    const String origin = request->header("Origin");
+    if (!origin.startsWith("http://")) return true;
+    const String site = origin.substring(7);
+    return site != WiFi.softAPIP().toString() && !dnsNameIsOurs(site.c_str(), apSsid);
+}
+
+constexpr const char* OTHER_SITE_ERROR = "Only the car's own page can do that";
+
 void queueAction(AsyncWebServerRequest* request, Action a) {
+    if (fromAnotherSite(request)) return sendError(request, 403, OTHER_SITE_ERROR);
     actionAtMs = millis() + ACTION_DELAY_MS;
     action = a;
     sendOk(request);
@@ -523,16 +550,10 @@ AsyncWebServerRequest* updateOwner = nullptr;
 String   updateError;
 uint32_t updateLastMs = 0;
 
-void sendError(AsyncWebServerRequest* request, int code, const String& error) {
-    JsonDocument doc;
-    doc["ok"] = false;
-    doc["error"] = error;
-    sendJson(request, code, doc);
-}
-
 void handleUpdateBody(AsyncWebServerRequest* request, uint8_t* data, size_t len, size_t index, size_t total) {
     const uint32_t now = millis();
     if (index == 0) {
+        if (fromAnotherSite(request)) return;   // refused at the end
         if (updateOwner != nullptr && now - updateLastMs < UPDATE_STALE_MS) return;   // busy: refused at the end
         if (updateOwner != nullptr) otaAbort();   // an old upload that went quiet
         updateOwner = request;
@@ -554,6 +575,7 @@ void handleUpdateBody(AsyncWebServerRequest* request, uint8_t* data, size_t len,
 }
 
 void handleUpdateDone(AsyncWebServerRequest* request) {
+    if (fromAnotherSite(request)) return sendError(request, 403, OTHER_SITE_ERROR);
     if (updateOwner != request) {
         sendError(request, otaBusy() ? 409 : 400, otaBusy() ? "Another update is being sent" : "No firmware arrived");
         return;
@@ -725,6 +747,7 @@ bool applyPending() {
     config = pending;
     havePending = false;
     saveDue = true;
+    saveFailed = false;   // a new change gets a normal try
     lastChangeMs = millis();
     return true;
 }
@@ -734,7 +757,8 @@ void saveNow() {
     {
         Locked l;   // configSave() tidies `config` in place before writing it
         ok = configSave();
-        saveDue = false;
+        saveDue = saveFailed = !ok;   // keep trying, and the page says "Not saved" meanwhile
+        lastChangeMs = millis();
     }
     logOut->println(ok ? "[web] saved config.json" : "[web] couldn't save config.json");
 }
@@ -883,6 +907,7 @@ bool webLoop() {
             wifiState = WIFI_STATE_CONFIG;
             logOut->println("[wifi] phone joined, config mode (Wi-Fi stays on until Done or a power cycle)");
         } else if (now - apStartMs >= apWindowMs) {
+            if (saveDue) saveNow();   // a brightness just set with the Steering dimmer: nothing saves it later
             wifiOff("nobody joined");
             return false;
         }
@@ -890,7 +915,9 @@ bool webLoop() {
 
     const bool changed = applyPending();
     if (changed) logOut->println("[web] settings changed");
-    if (saveDue && now - lastChangeMs >= SAVE_DELAY_MS) saveNow();
+    // millis() again, not `now`: applyPending() can set lastChangeMs a millisecond after `now`, and
+    // then the difference wraps round to a huge number and every step of a slider would be saved
+    if (saveDue && millis() - lastChangeMs >= (saveFailed ? SAVE_RETRY_MS : SAVE_DELAY_MS)) saveNow();
 
     const uint8_t a = action;
     if (a != ACTION_NONE && int32_t(now - actionAtMs) >= 0) {
