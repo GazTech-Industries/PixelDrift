@@ -10,7 +10,7 @@
 // The build date comes from tools/build_date.py at build time.
 #define VERSION_MAJOR 1
 #define VERSION_MINOR 24
-#define VERSION_FIX 27
+#define VERSION_FIX 28
 
 #include <Arduino.h>
 #define FASTLED_INTERNAL //Supress FastLED pragma warning
