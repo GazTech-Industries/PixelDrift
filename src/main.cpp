@@ -9,8 +9,8 @@
 //   MAJOR a breaking change, e.g. old config.json or profiles no longer load (MINOR and FIX go to 0)
 // The build date comes from tools/build_date.py at build time.
 #define VERSION_MAJOR 1
-#define VERSION_MINOR 20
-#define VERSION_FIX 2
+#define VERSION_MINOR 24
+#define VERSION_FIX 6
 
 #include <Arduino.h>
 #define FASTLED_INTERNAL //Supress FastLED pragma warning
@@ -1535,7 +1535,8 @@ uint8_t throttleTriggerCtr = 0;
 
 // Throttle and brake count from 5 %, and only stop counting back under 3 %, so a reading near
 // the edge can't flick between idle and driving (which restarts the hazard timer and confuses
-// the brake / reverse sequence). Turbo works the same way, 2 % under its trigger.
+// the brake / reverse sequence). Turbo works the same way, 2 % under its trigger, and is always
+// driving forward too, so a trigger of 1 or 2 % can't leave turbo on at rest.
 const int THROTTLE_ON_PCT  = 5;
 const int THROTTLE_OFF_PCT = 3;
 const int TURBO_OFF_GAP    = 2;
@@ -1547,7 +1548,7 @@ void updateThrottleState(){
     const int  turboOn    = pixeldrift::config.timings.turboTrigger;
     const bool back    = throttlePercent <= -THROTTLE_ON_PCT || (wasBack && throttlePercent <= -THROTTLE_OFF_PCT);
     const bool forward = throttlePercent >= THROTTLE_ON_PCT  || (wasForward && throttlePercent >= THROTTLE_OFF_PCT);
-    const bool turbo   = throttlePercent >= turboOn || (prev == TURBO && throttlePercent >= turboOn - TURBO_OFF_GAP);
+    const bool turbo   = forward && (throttlePercent >= turboOn || (prev == TURBO && throttlePercent >= turboOn - TURBO_OFF_GAP));
 
     if (back){
         if(throttleTriggerCtr == 0){
