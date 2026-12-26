@@ -441,6 +441,8 @@ transmitter whose sticks don't rest exactly half way between the ends (trim, sub
 throttle split) still reads 0 at rest. A reading outside the middle half of the range (a stick
 held) isn't trusted: at power-up the middle of the range is used, and on a re-measure the old
 neutral is kept. Before v1.13.7 the centre was always the middle of the range.
+A reading within 100 µs of where the receiver type puts a centred stick (992 for SBUS, 1500 µs for
+Sanwa) is always trusted, so a brake end point turned right down on the transmitter is fine.
 
 **Sanwa SSL** uses the `gti::SslRx` decoder (Sanwa_SSL_Decoder). Each 10-byte frame ends in a checksum, and the decoder only takes a frame whose checksum and
 channel values (500 to 2500 µs) are right, so it doesn't have SBUS's problem: after lost bytes it
