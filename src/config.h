@@ -35,7 +35,9 @@ constexpr uint8_t  WIFI_SSID_LEN   = 33;
 #define WIFI_SSID_PREFIX "PixelDrift-"
 constexpr uint8_t  WIFI_SUFFIX_CHARS = 4;
 constexpr uint8_t  WIFI_SUFFIX_LEN   = WIFI_SUFFIX_CHARS + 1;   // including the terminating 0
-constexpr uint8_t  WIFI_PASS_LEN   = 65;
+constexpr uint8_t  WIFI_PASS_MIN   = 8;     // WPA2 passwords are 8 to 63 characters
+constexpr uint8_t  WIFI_PASS_MAX   = 63;
+constexpr uint8_t  WIFI_PASS_LEN   = WIFI_PASS_MAX + 1;   // including the terminating 0
 constexpr uint8_t  PIN_NONE        = 0xFF;   // no pin: an Unassigned LED output (off), or no power switch
 constexpr uint8_t  PROFILE_NAME_LEN = 25;    // including the terminating 0
 constexpr uint8_t  MAX_PROFILES     = 8;
@@ -53,16 +55,22 @@ constexpr uint8_t  UG_SWITCH_POSITIONS = 9;   // the most positions an underglow
 constexpr uint8_t  UG_SPEED_MIN     = 1;     // underglow effect speed, slowest
 constexpr uint8_t  UG_SPEED_MAX     = 10;    // fastest (5 is the speed the effects had before 1.6.0)
 
-// Serial receiver (SBUS / Sanwa) calibration limits, in receiver units. main.cpp ignores
+// Serial receiver (SBUS / Sanwa / iBUS) calibration limits, in receiver units. main.cpp ignores
 // values outside RC_CAL_MIN..RC_CAL_MAX, and a channel needs some travel to map anything.
-// The limits cover both receivers: SBUS sends 16..1968 (11 bits), Sanwa SSL 200..2500 (a real
-// Sanwa radio's throttle reaches about 258 at full brake; the decoder accepts 100..2500).
+// The limits cover all three receivers: SBUS sends 16..1968 (11 bits), Sanwa SSL 200..2500 (a real
+// Sanwa radio's throttle reaches about 258 at full brake; the decoder accepts 100..2500), and iBUS
+// microseconds, 1000..2000 at normal travel and further with extended end points.
 // The RC page's bars and learning use each receiver's own limits.
 constexpr uint16_t RC_CAL_MIN      = 16;
 constexpr uint16_t RC_CAL_MAX      = 2500;
 constexpr uint16_t RC_SBUS_CAL_MAX  = 1968;
 constexpr uint16_t RC_SANWA_CAL_MIN = 200;
 constexpr uint16_t RC_SANWA_CAL_MAX = 2500;
+constexpr uint16_t RC_IBUS_CAL_MIN  = 500;
+constexpr uint16_t RC_IBUS_CAL_MAX  = 2500;
+// iBUS's factory range, used when a channel's range doesn't fit iBUS (e.g. SBUS's after a switch)
+constexpr uint16_t RC_IBUS_DEFAULT_LOW  = 1000;
+constexpr uint16_t RC_IBUS_DEFAULT_HIGH = 2000;
 constexpr uint16_t RC_CAL_MIN_SPAN = 100;
 constexpr uint16_t RC_CAL_DEFAULT_LOW  = 192;
 constexpr uint16_t RC_CAL_DEFAULT_HIGH = 1792;
@@ -201,6 +209,7 @@ enum RcProtocol : uint8_t {
     RC_PROTO_SBUS,
     RC_PROTO_SANWA,
     RC_PROTO_PWM,
+    RC_PROTO_IBUS,      // FlySky iBUS (added last, so the others keep their numbers)
     NUM_RC_PROTOCOLS
 };
 
@@ -330,6 +339,11 @@ struct RcConfig {
     uint8_t    pwmWire2;        // PwmWire2: what a 2-wire board's second PWM wire is (steering or Aux 1). Live.
     uint8_t    throttleDeadband;   // % of travel either side of neutral that reads as 0 (0..RC_DEADBAND_MAX)
     uint8_t    steeringDeadband;
+    // Measure throttle and steering neutral from the first frames / pulses at power-up (true, the
+    // factory default). Off: the centre saved from the last measure is used (see boot_info.h), or the
+    // middle of the range (serial) / 1500 us (PWM) if none is saved. Saving ranges on the RC page
+    // still measures it. Read at power-up.
+    bool       learnCentre;
     // Reverse a channel's direction, applied after calibration so everything that reads it (steering,
     // throttle, the aux switches) sees the corrected direction. Indexed by channel: CH1 steering, CH2
     // throttle, CH3 gyro, CH4..CH8 AUX1..AUX5. A PWM receiver uses CH1 for its steering input, CH2 for

@@ -3,6 +3,7 @@
 #include "ota.h"
 
 #include <atomic>
+#include <mutex>
 #include <Update.h>
 #include <Preferences.h>
 #include <sdkconfig.h>
@@ -42,6 +43,11 @@ constexpr uint8_t IMAGE_MAGIC = 0xE9;           // the first byte of every ESP32
 Print* logOut = nullptr;
 bool   pendingVerify = false;   // this is new firmware that hasn't been marked good yet
 std::atomic<bool> busy{false};
+// Held while an upload is started, written, finished or stopped. Pieces arrive on the web server's
+// task, but the main loop stops an upload when Wi-Fi goes off (Done pressed meanwhile), and the
+// Update library has no lock: it would free its buffer while a piece is being copied into it.
+std::recursive_mutex updateLock;   // recursive: otaWrite() and otaFinish() call otaAbort()
+using UpdateLocked = std::lock_guard<std::recursive_mutex>;
 size_t expected = 0;
 
 uint32_t bootId = 0;            // random each boot, so the page can tell the car has restarted
@@ -114,8 +120,11 @@ const esp_partition_t* otherSlot() {
     return esp_ota_get_next_update_partition(nullptr);
 }
 
-// The other slot holds firmware that can boot, and the bootloader hasn't given up on it
-bool otherSlotBootable() {
+// The other slot holds firmware that can boot on this board, and the bootloader hasn't given up on
+// it. `version` is what its tag says, read from flash: the version saved at the last switch is wrong
+// once new firmware has been flashed over USB. "" if it has no tag (firmware before 1.0.0).
+bool otherSlotBootable(char (&version)[TAG_FIELD_LEN + 1]) {
+    version[0] = '\0';
     const esp_partition_t* other = otherSlot();
     if (other == nullptr) return false;
     uint8_t magic = 0;
@@ -123,11 +132,21 @@ bool otherSlotBootable() {
     esp_app_desc_t desc;
     if (esp_ota_get_partition_description(other, &desc) != ESP_OK) return false;
     const esp_partition_t* failed = esp_ota_get_last_invalid_partition();
-    return failed == nullptr || failed->address != other->address;
+    if (failed != nullptr && failed->address == other->address) return false;
+
+    TagScanner tag;   // the tag is in the first 150 KB or so, so this takes a few ms
+    uint8_t piece[512];
+    for (size_t at = 0; at + sizeof piece <= other->size && !tag.found; at += sizeof piece) {
+        if (esp_partition_read(other, at, piece, sizeof piece) != ESP_OK) return false;
+        tag.feed(piece, sizeof piece);
+    }
+    if (!tag.found) return true;
+    strlcpy(version, tag.fields[1], sizeof version);
+    return strcmp(tag.fields[0], runningBoard) == 0;   // e.g. a SuperMini moved onto the PCB: other LED pins
 }
 
 // Remembers, across reboots, the version that was running before the last switch ("prev") and
-// the one switched to ("next"), so the page can say "Go back to 0.8.0" and spot a rollback.
+// the one switched to ("next"), so the page can say how it went and spot a rollback.
 // "slot" (the slot switched to) and "kind" ('u' an update, 'b' going back) stay until the next
 // boot has worked out how the switch went (see otaBegin).
 void rememberSwitch(const char* from, const char* to, const esp_partition_t* slot, char kind) {
@@ -183,12 +202,13 @@ void checkLastSwitch(const esp_partition_t* running, Print& log) {
     forgetSwitchSlot();
 }
 
-void readSwitch(String& prev, String& next) {
+// The version last switched to
+String readSwitchedTo() {
     Preferences p;
-    if (!p.begin(NVS_NAMESPACE, true)) return;   // read-only fails until something is saved
-    prev = p.getString("prev", "");
-    next = p.getString("next", "");
+    if (!p.begin(NVS_NAMESPACE, true)) return "";   // read-only fails until something is saved
+    const String next = p.getString("next", "");
     p.end();
+    return next;
 }
 
 }  // namespace
@@ -252,12 +272,12 @@ void otaDescribe(JsonObject out) {
         last["to"] = lastTo;
     }
 
-    String prev, next;
-    readSwitch(prev, next);
-    const bool canGoBack = !busy && otherSlotBootable();
+    const String next = readSwitchedTo();
+    char previous[TAG_FIELD_LEN + 1];
+    const bool canGoBack = !busy && otherSlotBootable(previous);
     out["canGoBack"] = canGoBack;
-    // The version in the other slot, if we know it: the one we switched away from last time
-    if (canGoBack && prev.length() && prev != runningVersion) out["previous"] = prev;
+    // The version in the other slot, if it says
+    if (canGoBack && previous[0] && strcmp(previous, runningVersion) != 0) out["previous"] = previous;
     // An update to `next` that the bootloader rolled back
     const esp_partition_t* failed = esp_ota_get_last_invalid_partition();
     if (failed != nullptr && other != nullptr && failed->address == other->address && next.length() &&
@@ -267,6 +287,7 @@ void otaDescribe(JsonObject out) {
 }
 
 bool otaStart(size_t size, String& error) {
+    UpdateLocked l(updateLock);
     if (busy) {
         error = "An update is already being sent";
         return false;
@@ -298,6 +319,7 @@ bool otaStart(size_t size, String& error) {
 }
 
 bool otaWrite(const uint8_t* data, size_t len, size_t index, String& error) {
+    UpdateLocked l(updateLock);
     if (!busy) {
         error = "The update was stopped";
         return false;
@@ -328,6 +350,7 @@ bool otaWrite(const uint8_t* data, size_t len, size_t index, String& error) {
 }
 
 bool otaFinish(String& error) {
+    UpdateLocked l(updateLock);
     if (!busy) {
         error = "The update was stopped";
         return false;
@@ -353,6 +376,9 @@ bool otaFinish(String& error) {
     if (!Update.end()) {
         error = String("The firmware didn't pass its check: ") + Update.errorString();
         otaAbort();
+        // The library writes the image's first bytes before that check, so the slot now looks like
+        // working firmware. Clear them, or the page offers to go back to it and nothing happens.
+        esp_partition_erase_range(otherSlot(), 0, 4096);
         return false;
     }
     busy = false;
@@ -362,6 +388,7 @@ bool otaFinish(String& error) {
 }
 
 void otaAbort() {
+    UpdateLocked l(updateLock);
     if (Update.isRunning()) Update.abort();
     if (busy && logOut != nullptr) logOut->println("[ota] update stopped, keeping the running firmware");
     busy = false;
@@ -376,16 +403,17 @@ const char* otaNewVersion() {
 }
 
 bool otaCanGoBack() {
-    return !busy && otherSlotBootable();
+    char version[TAG_FIELD_LEN + 1];
+    return !busy && otherSlotBootable(version);
 }
 
 bool otaRollBack() {
-    if (busy || !otherSlotBootable()) return false;
-    String prev, next;
-    readSwitch(prev, next);
+    UpdateLocked l(updateLock);
+    char version[TAG_FIELD_LEN + 1];
+    if (busy || !otherSlotBootable(version)) return false;
     const esp_partition_t* other = otherSlot();
     if (esp_ota_set_boot_partition(other) != ESP_OK) return false;
-    rememberSwitch(runningVersion, prev.length() ? prev.c_str() : "", other, 'b');
+    rememberSwitch(runningVersion, version, other, 'b');
     if (logOut != nullptr) logOut->println("[ota] going back to the firmware in the other slot");
     return true;
 }

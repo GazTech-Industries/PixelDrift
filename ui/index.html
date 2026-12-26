@@ -64,6 +64,10 @@ button,select,input,textarea{font:inherit;color:inherit}
 .btn.danger{color:var(--accent-text);border-color:#e9b4ae}
 .btn.dashed{border-style:dashed;border-color:#a9adb4;background:transparent}
 .btn:disabled{opacity:.45;cursor:default}
+/* A file button's input: out of sight, but still there for the keyboard and screen readers */
+label.btn{position:relative}
+input.file{position:absolute;inset:0;width:100%;height:100%;opacity:0;pointer-events:none}
+label.btn:focus-within{outline:2px solid var(--text);outline-offset:2px}
 .row{display:flex;gap:8px}
 .profrow{display:flex;align-items:center;gap:8px;min-height:44px}
 .profrow>span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:15px}
@@ -244,10 +248,10 @@ body.menutop #toast{bottom:calc(24px + env(safe-area-inset-bottom))}
 <section id="tab-status" class="tab">
   <div class="stack done-top">
     <button class="btn primary" id="done" type="button">Done, back to driving</button>
-    <p class="hint">Done turns the car's Wi-Fi off and the lights carry on as normal. Switch the car off and on to come back here.</p>
+    <p class="hint">Done turns the car's Wi-Fi off and the lights carry on as normal. Press the board's BOOT button, or switch the car off and on, to come back here.</p>
   </div>
   <div class="dark">
-    <div class="carview" id="carView" aria-label="The car from above, with its lamps and underglow in their colours right now"></div>
+    <div class="carview" id="carView"></div>
     <div class="strip" id="tray" hidden></div>
     <div class="specbar" id="specBar" hidden></div>
     <div class="counts" id="counts"></div>
@@ -321,9 +325,10 @@ body.menutop #toast{bottom:calc(24px + env(safe-area-inset-bottom))}
     <p class="hint" id="rxLink" hidden></p>
   </div>
   <div class="card" id="dbCard" hidden>
-    <h2>Deadband</h2>
+    <h2>Centre and deadband</h2>
+    <div id="learnCentre"></div>
     <div class="grid2" id="deadband"></div>
-    <p class="hint">How far either side of neutral still counts as centred. Raise it if the car shows braking, driving
+    <p class="hint">Deadband: how far either side of neutral still counts as centred. Raise it if the car shows braking, driving
       or turning with the sticks let go. Lower it if small stick moves don't register.</p>
   </div>
   <div class="card" id="noRc" hidden><p class="hint">This firmware doesn't read a receiver (it's built for an LED or input test).</p></div>
@@ -342,6 +347,7 @@ body.menutop #toast{bottom:calc(24px + env(safe-area-inset-bottom))}
   <div class="card" id="auxCard" hidden>
     <h2>Switches and knobs</h2>
     <div class="stack" id="auxRows"></div>
+    <div class="stack" id="auxNoSwitch"></div>
   </div>
   <div class="card" id="pwmCard" hidden>
     <div class="bars" id="pwmBars"></div>
@@ -401,7 +407,7 @@ body.menutop #toast{bottom:calc(24px + env(safe-area-inset-bottom))}
   <div class="card">
     <h2>Wi-Fi</h2>
     <div class="stack" id="wifi"></div>
-    <p class="hint">The name and password take effect after a reboot. A password needs 8 or more characters;
+    <p class="hint">The name and password take effect after a reboot. A password needs 8 to 63 characters;
       leave it empty for an open network.</p>
   </div>
   <div class="card">
@@ -414,7 +420,7 @@ body.menutop #toast{bottom:calc(24px + env(safe-area-inset-bottom))}
     <h2>Backup</h2>
     <div class="row">
       <a class="btn" id="export" href="/config.json" download>Export settings</a>
-      <label class="btn">Import…<input type="file" id="import" accept=".json,application/json" hidden></label>
+      <label class="btn">Import…<input type="file" id="import" accept=".json,application/json" class="file"></label>
     </div>
     <p class="hint">An export is named after the loaded profile, if there is one. The Wi-Fi password isn't included.</p>
   </div>
@@ -430,10 +436,12 @@ body.menutop #toast{bottom:calc(24px + env(safe-area-inset-bottom))}
   </div>
   <div class="card">
     <div class="head"><h2>Hardware</h2><span class="sub" id="hw">…</span></div>
+    <div class="row" id="restarts" hidden><p class="hint" id="restartsText"></p>
+      <button class="btn small" id="restartsClear" type="button">Clear</button></div>
     <div class="head"><h2>Firmware</h2><span class="sub" id="fw"></span></div>
     <div class="stack">
       <p class="note" id="fwResult" role="status" hidden></p>
-      <label class="btn" id="fwPick">Choose firmware.bin…<input type="file" id="fwFile" accept=".bin,application/octet-stream" hidden></label>
+      <label class="btn" id="fwPick">Choose firmware.bin…<input type="file" id="fwFile" accept=".bin,application/octet-stream" class="file"></label>
       <div class="stack" id="fwChosen" hidden>
         <p class="hint" id="fwName"></p>
         <button class="btn primary" id="fwInstall" type="button">Install</button>
@@ -589,7 +597,9 @@ const testWhere = id => id === "onboard" ? "The board's RGB LED" : "Every LED in
 const STATE_LABELS = {IDLING: "Idle", DRIVING: "Driving", TURBO: "Turbo", BRAKING: "Braking",
   REVERSING: "Reversing", TURNING_LEFT: "Turning left", TURNING_RIGHT: "Turning right"};
 const CHANNEL_NAMES = ["Steering", "Throttle", "Gyro", "AUX1", "AUX2", "AUX3", "AUX4", "AUX5"];
-const RX_LABELS = {SBUS: "SBUS", SANWA: "Sanwa SSL", PWM: "PWM"};
+const RX_LABELS = {SBUS: "SBUS", SANWA: "Sanwa SSL", PWM: "PWM", IBUS: "iBUS"};
+// Receivers whose channel count is picked on the page (3 to 8); Sanwa always sends 4
+const pickChannels = p => p === "SBUS" || p === "IBUS";
 
 const nice = k => String(k).replace(/_/g, " ").replace(/([a-z])([A-Z0-9])/g, "$1 $2").toLowerCase()
   .replace(/^./, c => c.toUpperCase());
@@ -693,7 +703,7 @@ async function api(path, body) {
     if (!res.ok) {
       let why = "the car replied " + res.status;
       try { why = (await res.json()).error || why; } catch (e) { /* not JSON */ }
-      throw new Error(why);
+      throw Object.assign(new Error(why), {refused: true});   // the car answered, and said no
     }
     return await res.json();
   } catch (e) {
@@ -722,38 +732,76 @@ function merge(into, from) {
   return into;
 }
 
-// Changes go to the car one request at a time; ones made meanwhile are sent together next.
-let sending = false, queued = null;
+// Changes go to the car one request at a time; ones made meanwhile are sent together next. If the car
+// can't be reached they wait in `queued`, and go when it next answers (gotStatus()).
+let sending = false, queued = null, triedAt = 0;
 async function change(c, quiet) {
   merge(cfg, c);
   queued = merge(queued || {}, JSON.parse(JSON.stringify(c)));
-  if (sending) return;
+  await sendQueued(quiet);
+}
+
+const SEND_AGAIN_MS = 2000;   // how often changes that couldn't be sent are tried again
+async function sendQueued(quiet, again) {
+  if (sending || !queued) return;
   sending = true;
+  triedAt = Date.now();
   if (st) showSaveState();
+  let next = null, refused = false, outputs = false;
   try {
     while (queued) {
-      const next = queued;
+      next = queued;
       queued = null;
+      outputs = outputs || !!next.outputs;
       const r = await api("/api/config", next);
       $("rebootBox").hidden = !r.reboot;
     }
     if (!quiet) toast("Saved");
   } catch (e) {
-    toast("Couldn't save: " + e.message, true);
+    refused = !!e.refused;
+    if (!refused) queued = merge(next, queued || {});   // newer changes win
+    if (!again) toast("Couldn't save: " + e.message + (refused ? "" : ". It's sent when the car answers again."), true);
   } finally {
     sending = false;
     if (st) showSaveState();
   }
+  if (refused) reloadCfg();   // the car didn't take it, so show what the car has
+  else if (outputs && !queued) checkPins();
 }
 
-// Resolves once every change made on the page has reached the car
-async function settled() {
-  while (sending || queued) await new Promise(r => setTimeout(r, 100));
+// Two outputs can't share a pin: if one that has just come into use was set to a taken pin, the car gives it
+// its usual pin, or none. Shows the pin it really has, and says so.
+async function checkPins() {
+  let fresh;
+  try { fresh = await api("/api/config"); } catch (e) { return; /* the status poll shows it */ }
+  if (sending || queued) return;   // changed again meanwhile: checked again after that
+  const moved = board.outputs.filter(id => fresh.outputs[id].pin !== cfg.outputs[id].pin);
+  if (!moved.length) return;
+  moved.forEach(id => cfg.outputs[id].pin = fresh.outputs[id].pin);
+  if (tab === "setup") renderSetupSoon();
+  else if (tab === "lamps") renderLamps();
+  toast(moved.map(id => label(OUTPUT_LABELS, id) + (fresh.outputs[id].pin === PIN_NONE
+    ? " has no pin now: its pin was taken. Pick one on Setup."
+    : " moved to " + pinName(fresh.outputs[id].pin) + ": its pin was taken.")).join(" "), true);
 }
+
+// Waits until every change made on the page has reached the car. False if the car can't be reached.
+async function settled() {
+  while (sending || queued) {
+    if (sending) await new Promise(r => setTimeout(r, 100));
+    else {
+      await sendQueued(true, true);
+      if (queued && !sending) return false;
+    }
+  }
+  return true;
+}
+const NOT_SENT = "Couldn't reach the car, so the last changes aren't saved yet";
+const UPDATING = "Wait for the firmware update to finish first";
 
 // Re-reads the settings, for when the car changed more than the page asked (a pin it moved, say)
 async function reloadCfg() {
-  await settled();
+  if (!await settled()) return;
   try {
     cfg = await api("/api/config");
     render();
@@ -884,7 +932,9 @@ const ugCount = () => st && st.ugLeds ? st.ugLeds.length / 6 : 0;
 function carView(opts) {
   const guess = guessPositions(), unplaced = [];
   const wheel = (x, y) => svg("rect", {x, y, width: 15, height: 46, rx: 4, fill: "#24272c"});
-  const view = svg("svg", {viewBox: "0 0 " + CAR_W + " " + CAR_H, role: "img"},
+  const view = svg("svg", {viewBox: "0 0 " + CAR_W + " " + CAR_H, role: "img",
+    "aria-label": opts.place ? "The car from above, to place this lamp on"
+      : "The car from above, with its lamps and underglow in their colours right now"},
     wheel(24, 50), wheel(161, 50), wheel(24, 204), wheel(161, 204),
     svg("rect", {x: 36, y: 12, width: 128, height: 276, rx: 34, fill: "#7a808a", stroke: "#a3a9b2", "stroke-width": 1.5}),
     svg("path", {d: "M54 88Q100 74 146 88L138 114Q100 106 62 114Z", fill: "#3a3f46"}),
@@ -1081,8 +1131,9 @@ function batterySetup() {
   const lo = board.batteryCutoffMinMv || 3000, hi = board.batteryCutoffMaxMv || 3800;
   const cutoff = h("input", {type: "number", inputMode: "decimal", value: (b.cellCutoffMv / 1000).toFixed(2),
     min: lo / 1000, max: hi / 1000, step: 0.05, onchange: e => {
-      let mv = Math.round(Number(e.target.value) * 100) * 10;
-      mv = Math.max(lo, Math.min(hi, isNaN(mv) ? b.cellCutoffMv : mv));
+      // Left empty, or not a number: back to what it was, not to the lowest
+      let mv = e.target.value.trim() === "" ? NaN : Math.round(Number(e.target.value) * 100) * 10;
+      mv = isNaN(mv) ? b.cellCutoffMv : Math.max(lo, Math.min(hi, mv));
       e.target.value = (mv / 1000).toFixed(2);
       set({cellCutoffMv: mv});
     }});
@@ -1480,7 +1531,8 @@ function renderUnderglow() {
   $("ugBody").replaceChildren(...[
     !cfg.features.neons && h("p", {class: "note"}, "The underglow is switched off in Setup > Features, so it stays dark " +
       "while driving. Show this effect on the car still lights it."),
-    showRow, field("Effect", trySel), tryHint,
+    h("h3", null, "Without an underglow switch"), ugNoSwitchField(), ugWhyLine(),
+    h("h3", null, "Try an effect"), showRow, field("Effect", trySel), tryHint,
     h("h3", null, "Colours"), grid,
     h("p", {class: "hint"}, "Used by: " + UG_COLOUR_USES[ugColourOpen] + "." + (ugHueField
       ? " An underglow knob is turning its hue (RC screen), so the hue here follows the knob; the saturation is still yours." : "")),
@@ -1489,17 +1541,65 @@ function renderUnderglow() {
     h("p", {class: "hint"}, "One brightness for every effect, up to the limit (comets run brighter, as only a few LEDs " +
       "are lit). The Steering dimmer moves it too" + (ug.knob === "brightness"
         ? ", and an underglow knob set to turn the brightness (RC screen) takes over from it." : ".")),
-    speed.el,
-    field("Without an underglow switch", select(fx, ug.noSwitch, UG_FX_LABELS, v => change({underglow: {noSwitch: v}}))),
-    h("p", {class: "hint"}, "Used when no channel on the RC screen is set to Underglow mode. " +
-      "Pick each switch position's effect on the RC screen.")].filter(Boolean));
+    speed.el].filter(Boolean));
   updateUgNow();
 }
 
+// The underglow's effect when no channel is an underglow switch (config.json underglow.noSwitch), on
+// the Colours screen's Underglow card and under Switches and knobs on the RC screen
+function ugNoSwitchField() {
+  return field("Underglow mode", select(ugEffects(), cfg.underglow.noSwitch, UG_FX_LABELS, v => {
+    change({underglow: {noSwitch: v}});
+    updateUgWhy();
+  }));
+}
+function ugWhyLine() {
+  return h("p", {class: "hint", "data-ugwhy": ""}, ugWhyText());
+}
+
+// An aux channel's name, as on the RC screen: AUX1 (CH4) on a serial receiver, AUX1 (CH3) on PWM
+function auxName(i, pwm) {
+  return "AUX" + (i + 1) + (pwm && twoWire() ? " (second wire)" : " (CH" + (i + (pwm ? 3 : 4)) + ")");
+}
+
+// Why the underglow shows what it does, from the car: is the "Underglow mode" setting in use, or is a
+// switch picking the effect? A Sanwa receiver has one aux channel (CH4), so it has no switch unless
+// CH4 is set to Underglow mode.
+function ugWhyText() {
+  const car = st && st.car, rc = st && st.rc;
+  const generic = "Shown whenever the lights are on and no channel on the RC screen is set to Underglow mode.";
+  if (!car || !car.underglowBy) return generic;
+  const fitted = typeof car.underglowAux === "number";
+  let why;
+  if (fitted) {
+    const i = car.underglowAux, pos = rc && rc.aux ? rc.aux[i] : null;
+    const sw = cfg && cfg.underglow && cfg.underglow.switch;
+    why = "Not in use: " + auxName(i, rc && rc.protocol === "PWM") + " is set to Underglow mode on the RC screen, so its switch" +
+      (typeof pos === "number" ? " picks the effect (position " + (pos + 1) +
+        (sw ? ": " + label(UG_FX_LABELS, sw[pos] || "off") : "") + ")" : " picks the effect") +
+      ". Change the positions' effects there, or set that channel to something else to use this setting.";
+  } else {
+    why = "In use: no channel on the RC screen is set to Underglow mode, so the underglow shows this whenever the lights are on.";
+  }
+  if (car.underglowBy === "lightsOff") why = "The main lights are off, so the underglow is dark. " + why;
+  else if (car.underglowBy === "featureOff") why = "The underglow is switched off in Setup > Features, so it stays dark. " + why;
+  else if (car.underglowBy === "preview") why = "Showing the effect from Try an effect. " + why;
+  return why;
+}
+function updateUgWhy() {
+  const t = ugWhyText();
+  document.querySelectorAll("[data-ugwhy]").forEach(p => { if (p.textContent !== t) p.textContent = t; });
+}
+
+// Where the underglow's effect comes from, for the "Now:" line
+const UG_BY_LABELS = {switch: "from the switch", noSwitch: "no switch", preview: "trying it", lightsOff: "lights off",
+  featureOff: "off in Setup"};
+
 // What the underglow is showing right now, from the car, and the Knob colour's hue following the knob
 function updateUgNow() {
-  const fx = st && st.car && st.car.underglow;
-  $("ugNow").textContent = fx && !$("ugCard").hidden ? "Now: " + label(UG_FX_LABELS, fx) : "";
+  const fx = st && st.car && st.car.underglow, by = st && st.car && UG_BY_LABELS[st.car.underglowBy];
+  $("ugNow").textContent = fx && !$("ugCard").hidden ? "Now: " + label(UG_FX_LABELS, fx) + (by ? " (" + by + ")" : "") : "";
+  updateUgWhy();
   if (!cfg || !board || $("ugCard").hidden) return;
   const knob = ugColourOpen === "underglowManual" ? ugKnobHue() : null;
   if ((knob === null) !== (ugHueField === null)) {
@@ -1533,12 +1633,14 @@ async function showUgOnCar(repeat) {
 // The RC screen's list of what each position of an underglow switch does
 function ugPositionRows(i, a) {
   const fx = ugEffects(), sw = cfg.underglow.switch;
-  return h("div", {class: "ugpos"}, Array.from({length: a.positions}, (_, p) => [
-    h("span", {"data-ugpos": i + ":" + p}, "Position " + (p + 1)),
-    select(fx, sw[p] || "off", UG_FX_LABELS, v => {
+  return h("div", {class: "ugpos"}, Array.from({length: a.positions}, (_, p) => {
+    const s = select(fx, sw[p] || "off", UG_FX_LABELS, v => {
       sw[p] = v;
       change({underglow: {switch: sw}});
-    })]).flat());
+    });
+    s.setAttribute("aria-label", "Underglow effect in position " + (p + 1));
+    return [h("span", {"data-ugpos": i + ":" + p}, "Position " + (p + 1)), s];
+  }).flat());
 }
 
 // --- Colours ---
@@ -1647,20 +1749,23 @@ function renderRc() {
   $("pwmCard").hidden = !rc || !!rc.raw;
   $("dbCard").hidden = !rc;
   if (rc && !$("deadband").contains(document.activeElement)) renderDeadband();
+  if (rc && !$("learnCentre").contains(document.activeElement)) renderLearnCentre();
   $("revCard").hidden = !rc;
   if (rc) renderReverse(rc);
   // A PWM receiver's CH3 and CH4 are AUX1 and AUX2 (a two-wire board's second wire, when set to Aux 1, is AUX1)
   const pwmAux = twoWire() ? (wire2Aux() ? 1 : 0) : 2;
   const numAux = !rc ? 0 : rc.raw ? Math.min(5, rc.channels - 3) : rc.protocol === "PWM" ? pwmAux : 0;
-  $("auxCard").hidden = numAux <= 0;
+  // The underglow's mode without a switch goes under the switches, so the card shows whenever there's an underglow
+  const ugFitted = !!(cfg.underglow && cfg.outputs.underglow && cfg.outputs.underglow.count);
+  $("auxCard").hidden = numAux <= 0 && !(rc && ugFitted);
   $("learn").hidden = !!learn;
   $("learnHint").hidden = $("learnBtns").hidden = !learn;
   if (!rc) return;
-  if (numAux > 0) {
-    const rows = [];
-    for (let i = 0; i < numAux; i++) rows.push(auxRow(i, rc.protocol === "PWM"));
-    $("auxRows").replaceChildren(...rows);
-  }
+  const rows = [];
+  for (let i = 0; i < numAux; i++) rows.push(auxRow(i, rc.protocol === "PWM"));
+  $("auxRows").replaceChildren(...rows);
+  $("auxNoSwitch").replaceChildren(...(ugFitted ? [h("h3", null, "Underglow without a switch"), ugNoSwitchField(),
+    ugWhyLine()] : []));
   updateRc();
 }
 
@@ -1671,7 +1776,7 @@ function renderRxPick() {
   const type = select(board.protocols, rc.protocol, RX_LABELS, async v => {
     const before = JSON.stringify(cfg.outputs) + cfg.ledPowerPin;
     change(v === "SANWA" ? {rc: {protocol: v, channels: 4}} : {rc: {protocol: v}});
-    // Redraw the picker now, so SBUS gets its channel list straight away (renderRc() leaves the
+    // Redraw the picker now, so SBUS and iBUS get their channel list straight away (renderRc() leaves the
     // picker alone while one of its lists has focus, which this one still does)
     renderRxPick();
     renderRc();
@@ -1680,7 +1785,7 @@ function renderRxPick() {
     if (JSON.stringify(cfg.outputs) + cfg.ledPowerPin !== before) toast("Moved LED pins off the PWM inputs. Check them on Setup.", true);
   });
   let chans;
-  if (rc.protocol === "SBUS") {
+  if (pickChannels(rc.protocol)) {
     const n = ["3", "4", "5", "6", "7", "8"];
     chans = select(n, String(rc.channels), Object.fromEntries(n.map(x => [x, x + " channels"])), v => {
       change({rc: {channels: Number(v)}});
@@ -1707,7 +1812,9 @@ function renderRxPick() {
   $("rxPick").replaceChildren(...fields);
 
   let hint = rc.protocol !== "PWM"
-    ? "CH1 steering, CH2 throttle, CH3 gyro, then AUX1 to AUX5." + (rc.protocol === "SANWA" ? " Sanwa sends 4 channels." : "")
+    ? "CH1 steering, CH2 throttle, CH3 gyro, then AUX1 to AUX5." + (rc.protocol === "SANWA" ? " Sanwa sends 4 channels." : "") +
+      (rc.protocol === "IBUS" ? " Use the receiver's iBUS servo port, not its sensor port, and set failsafe on the " +
+        "transmitter: iBUS has no failsafe flag, so the car only sees the signal as lost if the receiver stops sending." : "")
     : twoWire()
     ? "Two wires: CH2 throttle on " + pwmPin(0) + ", always, and the second wire on " + pwmPin(1) + " for steering or " +
       "Aux 1. With Aux 1 the car has no steering input, so turn signals from steering don't work; with steering " +
@@ -1716,7 +1823,7 @@ function renderRxPick() {
       " and CH4 Aux 2 on " + pwmPin(3) + ". Aux 1 and Aux 2 are optional: set what they do under Switches and knobs. " +
       "LEDs can't use those pins while the receiver is PWM.";
   const now = st && st.rc;
-  if (now && (now.protocol !== rc.protocol || (rc.protocol === "SBUS" && now.channels !== rc.channels))) {
+  if (now && (now.protocol !== rc.protocol || (pickChannels(rc.protocol) && now.channels !== rc.channels))) {
     hint += " The car uses " + label(RX_LABELS, now.protocol) + (now.protocol === "PWM" ? "" : ", " + now.channels +
       " channels,") + " until it reboots.";
   } else {
@@ -1729,6 +1836,17 @@ function renderDeadband() {
   const db = cfg.rc.deadband || {throttle: 0, steering: 0};
   const input = k => numberInput(db[k], 0, board.rcDeadbandMax || 30, 1, v => change({rc: {deadband: {[k]: v}}}));
   $("deadband").replaceChildren(field("Throttle (%)", input("throttle")), field("Steering (%)", input("steering")));
+}
+
+// Learn the throttle and steering centre at power-up (rc.learnCentre). Off: the car uses the centre saved
+// the last time it was measured. Read at power-up, so a change shows from the next one.
+function renderLearnCentre() {
+  const on = cfg.rc.learnCentre !== false;
+  $("learnCentre").replaceChildren(switchRow("Learn the centre at power-up",
+    on ? "Measured from the first half second after power-up, so leave the sticks centred."
+       : "Uses the centre saved the last time it was measured (middle of the range if none). " +
+         "Saving ranges below still measures it. Applies from the next power-up.",
+    on, v => { change({rc: {learnCentre: v}}); renderLearnCentre(); }));
 }
 
 // Which channels can be reversed, as [rc.reverse index, name]: a serial receiver's channels, or a PWM
@@ -1774,13 +1892,16 @@ function auxRow(i, pwm) {
     change({rc: {aux: cfg.rc.aux}});
     renderRc();
   });
+  fn.setAttribute("aria-label", "AUX" + (i + 1) + ", what it does");
+  positions.setAttribute("aria-label", "AUX" + (i + 1) + ", number of positions");
   const showPositions = a.fn !== "none" && a.fn !== "underglowHue";
   // The underglow knob turns the Knob colour's hue or the underglow brightness (config.json underglow.knob)
   const knob = a.fn === "underglowHue" && cfg.underglow &&
     select(["hue", "brightness"], cfg.underglow.knob || "hue", {hue: "Turns the hue", brightness: "Turns brightness"},
       v => change({underglow: {knob: v}}));
+  if (knob) knob.setAttribute("aria-label", "AUX" + (i + 1) + ", what the knob turns");
   return h("div", {class: "stack"},
-    h("div", {class: "head"}, h("h3", null, "AUX" + (i + 1) + (pwm && twoWire() ? " (second wire)" : " (CH" + (i + (pwm ? 3 : 4)) + ")")), live),
+    h("div", {class: "head"}, h("h3", null, auxName(i, pwm)), live),
     h("div", {class: showPositions || knob ? "auxsel" : "stack"}, fn, showPositions && positions, knob),
     a.fn !== "none" && hint,
     a.fn === "underglow" && cfg.underglow && ugPositionRows(i, a));
@@ -1793,6 +1914,7 @@ function updateRc() {
   $("rxLink").hidden = !rc || !rc.link;
   if (rc && rc.link) $("rxLink").textContent = linkText(rc);
   if (!rc) return;
+  updateUgWhy();
   $("revBars").replaceChildren(...(rc.raw ? liveBars().slice(0, 2) : []));
   if (!rc.raw) {
     $("pwmBars").replaceChildren(...liveBars());
@@ -1809,11 +1931,16 @@ function updateRc() {
   $("serialNeutral").hidden = !rc.raw || !rc.neutral;
   if (rc.raw && rc.neutral) $("serialNeutral").textContent = rc.neutralLearning
     ? "Measuring the throttle and steering centre, keep the sticks still"
-    : "Centre: steering " + rc.neutral[0] + ", throttle " + rc.neutral[1] +
-      ". Measured as the receiver starts and when ranges are saved, so leave the sticks centred at power-up.";
+    : "Centre: steering " + rc.neutral[0] + ", throttle " + rc.neutral[1] + (rc.neutralKept
+      ? ", kept from before the car restarted on its own."
+      : rc.neutralSaved ? ", the saved centre (learning at power-up is off). Saving ranges measures it again."
+      : ". Measured as the receiver starts and when ranges are saved, so leave the sticks centred at power-up.");
   const cs = calSpec(rc);
   if (!cs) return;
-  if (learn) cs.now.forEach((v, i) => {
+  // Not while there's no signal (a receiver that isn't on yet reads 0, one in failsafe its failsafe
+  // positions), nor from a PWM wire that has had no pulses
+  if (learn && rc.signal !== false) cs.now.forEach((v, i) => {
+    if (!rc.raw && !v) return;
     learn.lo[i] = Math.min(learn.lo[i], v);
     learn.hi[i] = Math.max(learn.hi[i], v);
   });
@@ -1822,11 +1949,12 @@ function updateRc() {
   $("calState").textContent = learn ? "Learning…" : "";
   $("calBars").replaceChildren(...(cs.order || cs.now.map((v, i) => i)).map(i => {
     const v = cs.now[i];
-    const [a, b] = learn ? [learn.lo[i], learn.hi[i]] : cfg.rc[cs.key][i];
+    const read = !learn || learn.lo[i] <= learn.hi[i];   // false: nothing read from it yet
+    const [a, b] = !learn ? cfg.rc[cs.key][i] : read ? [learn.lo[i], learn.hi[i]] : [cs.min, cs.min];
     return h("div", {class: "barrow"}, h("span", null, cs.names[i]),
       h("div", {class: "track"}, h("b", {class: "band", style: `left:${at(a)}%;width:${at(b) - at(a)}%`}),
         h("i", {style: `left:${at(v)}%`})),
-      h("span", null, a + "–" + b));
+      h("span", null, read ? a + "–" + b : "–"));
   }));
   document.querySelectorAll("[data-aux]").forEach(s => {
     const i = +s.dataset.aux, v = rc.aux && rc.aux[i], a = cfg.rc.aux[i];
@@ -1848,7 +1976,7 @@ function linkText(rc) {
   if (!l.fps) {
     const what = l.frames ? "No frames for " + Math.round((l.frameAgeMs || 0) / 1000) + " s" : "No frames since power-up";
     return what + ". " + (l.uartErrors || l.badFrames
-      ? "Something is arriving on the RX pin but it doesn't read as " + rc.protocol + ": check the receiver's output is set to " + rc.protocol + "."
+      ? "Something is arriving on the RX pin but it doesn't read as " + label(RX_LABELS, rc.protocol) + ": check the receiver's output is set to " + label(RX_LABELS, rc.protocol) + "."
       : "Nothing is arriving on the RX pin: check the wire and that the receiver has power.");
   }
   let t = l.fps + " frames/s";
@@ -1867,8 +1995,10 @@ function linkText(rc) {
 // are stored throttle, steering, aux 1, aux 2 (rc.pwmCal); order lists them by channel for the bars.
 function calSpec(rc) {
   const sanwa = rc && rc.protocol === "SANWA" && board.sanwaCalMax;
-  if (rc && rc.raw) return {now: rc.raw, key: "cal", min: sanwa ? board.sanwaCalMin : board.rcCalMin,
-    max: sanwa ? board.sanwaCalMax : board.rcCalMax, minSpan: board.rcCalMinSpan,
+  const ibus = rc && rc.protocol === "IBUS" && board.ibusCalMax;
+  if (rc && rc.raw) return {now: rc.raw, key: "cal",
+    min: sanwa ? board.sanwaCalMin : ibus ? board.ibusCalMin : board.rcCalMin,
+    max: sanwa ? board.sanwaCalMax : ibus ? board.ibusCalMax : board.rcCalMax, minSpan: board.rcCalMinSpan,
     names: rc.raw.map((v, i) => "CH" + (i + 1) + " " + CHANNEL_NAMES[i] + (isReversed(i) ? " ⇄" : ""))};
   // A two-wire board learns only its two wires: throttle, and steering or aux 1
   if (rc && rc.us && cfg.rc.pwmCal) return {now: rc.us, key: "pwmCal", min: board.pwmCalMin, max: board.pwmCalMax,
@@ -1881,7 +2011,10 @@ function calSpec(rc) {
 $("learn").addEventListener("click", () => {
   const cs = calSpec(st && st.rc);
   if (!cs) return;
-  learn = {lo: cs.now.slice(), hi: cs.now.slice()};
+  // Another receiver type is picked but the car still reads the old one until a reboot, and their units differ
+  if (st.rc.protocol !== cfg.rc.protocol)
+    return toast("Reboot first: the car still uses " + label(RX_LABELS, st.rc.protocol), true);
+  learn = {lo: cs.now.map(() => Infinity), hi: cs.now.map(() => -Infinity)};   // filled in by updateRc()
   renderRc();
 });
 $("learnCancel").addEventListener("click", () => {
@@ -1939,9 +2072,11 @@ function pinSelect(current, owner, onpick) {
 
 function numberInput(value, min, max, step, onset) {
   return h("input", {type: "number", inputMode: "numeric", value, min, max, step, onchange: e => {
+    // Left empty, or not a number (which the browser gives as empty): back to what it was, not to 0
+    if (e.target.value.trim() === "") { e.target.value = value; return; }
     let v = Math.round(Number(e.target.value) / step) * step;
     v = Math.max(min, Math.min(max, isNaN(v) ? value : v));
-    e.target.value = v;
+    e.target.value = value = v;
     onset(v);
   }});
 }
@@ -2038,7 +2173,7 @@ async function loadProfiles() {
 // A button that needs a second tap within 4 s: `key` says which one is armed
 function twoTap(key, text, again, act, cls) {
   const armed = profileArmed && profileArmed.key === key;
-  return h("button", {type: "button", class: "btn small" + (cls ? " " + cls : ""), onclick: () => {
+  return h("button", {type: "button", class: "btn small" + (cls ? " " + cls : ""), "data-key": key, onclick: () => {
     if (!(profileArmed && profileArmed.key === key)) {
       if (profileArmed) clearTimeout(profileArmed.timer);
       profileArmed = {key, timer: setTimeout(() => { profileArmed = null; renderProfiles(); }, 4000)};
@@ -2051,7 +2186,7 @@ function twoTap(key, text, again, act, cls) {
 }
 
 async function profileDo(body, done) {
-  await settled();   // so a save includes every change made on the page
+  if (!await settled()) return toast(NOT_SENT, true);   // so a save includes every change made on the page
   try {
     const r = await api("/api/profiles", body);
     await done(r);
@@ -2062,7 +2197,22 @@ async function profileDo(body, done) {
   loadProfiles();
 }
 
+// Draws `box` again, keeping the focus on the field or button with the same data-key (and the caret in it), so
+// a redraw by a timer doesn't stop someone typing, and a second press from a keyboard reaches its button
+function keepFocus(box, draw) {
+  const a = document.activeElement, key = box.contains(a) && a.dataset.key;
+  const caret = key && a.matches("input[type=text]") ? [a.selectionStart, a.selectionEnd] : null;
+  draw();
+  const now = key && [...box.querySelectorAll("[data-key]")].find(e => e.dataset.key === key);
+  if (!now) return;
+  now.focus({preventScroll: true});
+  if (caret) now.setSelectionRange(...caret);
+}
+
 function renderProfiles() {
+  keepFocus($("profiles"), drawProfiles);
+}
+function drawProfiles() {
   const box = $("profiles");
   if (!profiles) return box.replaceChildren(h("p", {class: "hint"}, "Reading the profiles…"));
   const cur = (cfg.profile || "").toLowerCase();
@@ -2083,6 +2233,7 @@ function renderProfiles() {
 
   const max = board.maxProfiles || 8;
   const input = h("input", {type: "text", maxLength: board.profileNameLen || 24, autocomplete: "off",
+    "data-key": "name", "aria-label": "Profile name",
     placeholder: "Name, e.g. S15 body", value: profileDraft !== null ? profileDraft : cfg.profile || "",
     oninput: e => profileDraft = e.target.value});
   const save = () => {
@@ -2110,7 +2261,7 @@ function renderProfiles() {
   box.replaceChildren(...rows,
     h("h3", null, "Save these settings as a profile"),
     h("div", {class: "profrow"}, input,
-      h("button", {type: "button", class: "btn small primary", onclick: save}, replacing ? "Tap to replace" : "Save")));
+      h("button", {type: "button", class: "btn small primary", "data-key": "save", onclick: save}, replacing ? "Tap to replace" : "Save")));
   if (replacing) box.append(h("p", {class: "hint"}, "There's already a profile called " + profileArmed.name + ". Tap again to replace it."));
 }
 
@@ -2127,7 +2278,21 @@ function hazardPicker() {
       }}, text))));
 }
 
+// Draws Setup again after a number was typed. Not straight away: a number is set as its field is left, so
+// the tap that left it is still landing on another field or a button. Waits until no field is in use.
+let setupDue = 0;
+function renderSetupSoon() {
+  clearTimeout(setupDue);
+  setupDue = setTimeout(() => {
+    const a = document.activeElement;
+    if (tab !== "setup") return;
+    if ($("outputs").contains(a) && a.matches("input,select")) renderSetupSoon();
+    else renderSetup();
+  }, 400);
+}
+
 function renderSetup() {
+  clearTimeout(setupDue);
   renderProfiles();
   const outs = [];
   const lamps = cfg.lamps.length;
@@ -2135,14 +2300,15 @@ function renderSetup() {
   for (const id of ["carRgbw", "carRgb", "underglow", "spectator"]) {
     const o = cfg.outputs[id];
     const set = c => { change({outputs: {[id]: c}}); renderSetup(); };
+    const setNumber = c => { change({outputs: {[id]: c}}); renderSetupSoon(); };
     let count;
     if (id === "carRgbw") count = numberInput(o.count, 0, lamps, 1, v => {
       change({outputs: {carRgbw: {count: v}, carRgb: {count: lamps - v}}});
-      renderSetup();
+      renderSetupSoon();
     });
     else if (id === "carRgb") count = h("input", {type: "text", value: lamps - cfg.outputs.carRgbw.count + " (the rest)", disabled: true});
-    else if (id === "spectator") count = numberInput(o.count, 0, board.maxSpectator || 20, 1, v => set({count: v}));
-    else count = numberInput(o.count, 0, board.maxUnderglow, 2, v => set({count: v}));
+    else if (id === "spectator") count = numberInput(o.count, 0, board.maxSpectator || 20, 1, v => setNumber({count: v}));
+    else count = numberInput(o.count, 0, board.maxUnderglow, 2, v => setNumber({count: v}));
     const unassigned = o.pin === PIN_NONE;
     outs.push(h("h3", null, label(OUTPUT_LABELS, id) + (!o.count ? " (not used)" : unassigned ? " (unassigned, off)" : "")),
       h("div", {class: "grid2"},
@@ -2150,7 +2316,7 @@ function renderSetup() {
         field("LEDs", count),
         field("Chipset", select(board.chips, o.chip, chipLabels, v => set({chip: v}))),
         field("Colour order", select(board.orders, o.order, null, v => set({order: v}))),
-        field("mA per LED, full white", numberInput(o.mA ?? 0, 0, 255, 1, v => set({mA: v})))));
+        field("mA per LED, full white", numberInput(o.mA ?? 0, 0, 255, 1, v => setNumber({mA: v})))));
     if (o.count > 0 && id !== "carRgbw" && RGBW_CHIPS.includes(o.chip))
       outs.push(h("p", {class: "hint"}, o.chip + " LEDs are RGBW, so they belong on the RGBW part of the car strip. " +
         "Here they'd get 3 bytes each instead of 4 and show the wrong colours."));
@@ -2214,11 +2380,26 @@ function renderSetup() {
     "A spectator turbo flash of 101% never flashes."));
 
   const w = cfg.wifi;
+  // The car sends a password that's set as 8 asterisks, never the password itself. They're all selected
+  // on the way in, so typing replaces them; a new password typed on the end of them is turned down.
+  let ownText = !/\*{3}/.test(w.password);
   const pass = h("input", {type: "password", value: w.password, placeholder: "None (open network)", autocomplete: "new-password",
+    onfocus: e => { if (!ownText) e.target.select(); },
+    oninput: e => { if (!/\*{3}/.test(e.target.value)) ownText = true; },
     onchange: e => {
       const v = e.target.value;
+      if (!ownText && v !== w.password) {
+        toast("Clear the dots first, then type the whole new password", true);
+        e.target.value = w.password;
+        return;
+      }
       if (v && v.length < 8) {
         toast("A password needs 8 or more characters", true);
+        e.target.value = w.password;
+        return;
+      }
+      if (new TextEncoder().encode(v).length > 63) {   // more than WPA2 allows, so the car would ignore it
+        toast("A password can have 63 characters at most", true);
         e.target.value = w.password;
         return;
       }
@@ -2249,7 +2430,9 @@ function renderSetup() {
     field("Password", pass),
     h("label", {class: "switchrow", style: "min-height:32px;font-size:14px"}, "Show password",
       h("input", {type: "checkbox", class: "sw", onchange: e => pass.type = e.target.checked ? "text" : "password"})),
-    field("Seconds to join after power-up", numberInput(w.apWindowS, 10, 600, 1, v => change({wifi: {apWindowS: v}}))));
+    field("Seconds to join after power-up", numberInput(w.apWindowS, 10, 600, 1, v => change({wifi: {apWindowS: v}}))),
+    ...(board && board.wifiButtonPin !== undefined ? [h("p", {class: "hint"},
+      "Wi-Fi turned off? Press the board's BOOT button to turn it back on for the same time. The button only works while Wi-Fi is off.")] : []));
 
   const menu = cfg.page && cfg.page.menu === "top" ? "top" : "bottom";
   $("page").replaceChildren(field("Menu bar", select(["bottom", "top"], menu, {bottom: "Bottom of the screen", top: "Top of the screen"},
@@ -2269,6 +2452,9 @@ async function applyJson(text, what) {
   } catch (e) {
     return toast("That isn't valid JSON: " + e.message, true);
   }
+  if (!json || typeof json !== "object" || !Object.keys(json).some(k => k in cfg))
+    return toast("There are no PixelDrift settings in that", true);
+  if (!await settled()) return toast(NOT_SENT, true);
   try {
     const r = await api("/api/config", json);
     $("rebootBox").hidden = !r.reboot;
@@ -2337,10 +2523,38 @@ async function post(path) {
   await api(path, null);
 }
 
+// Restarts the car didn't ask for (a brownout when the battery sags, a crash, a watchdog), counted
+// across power-ups so a restart mid-drive with Wi-Fi off still shows here afterwards
+function restartsText() {
+  if (!st || !st.unexpectedRestarts) return "";
+  const n = st.unexpectedRestarts;
+  return (n === 1 ? "The car restarted on its own once" : "The car restarted on its own " + n + " times") +
+    " (last: " + st.lastUnexpectedRestart + "). A brownout means the supply dipped, often when the battery sags " +
+    "under load. The throttle and steering centre are kept through restarts like these.";
+}
+function showRestarts() {
+  const t = restartsText();
+  $("restarts").hidden = !t;
+  if ($("restartsText").textContent !== t) $("restartsText").textContent = t;
+}
+$("restartsClear").addEventListener("click", async () => {
+  try {
+    await post("/api/restarts");
+    if (st) st.unexpectedRestarts = 0;
+    showRestarts();
+  } catch (e) {
+    toast("Couldn't reach the car: " + e.message, true);
+  }
+});
+
 $("done").addEventListener("click", async () => {
+  if (updating) return toast(UPDATING, true);
+  if (!await settled()) return toast(NOT_SENT, true);
   try {
     await post("/api/exit");
-    finish("Wi-Fi is off and the lights are running. Switch the car off and on to change settings again.");
+    finish("Wi-Fi is off and the lights are running. " + (board && board.wifiButtonPin !== undefined
+      ? "Press the board's BOOT button, or switch the car off and on, to change settings again."
+      : "Switch the car off and on to change settings again."));
   } catch (e) {
     toast("Couldn't reach the car: " + e.message, true);
   }
@@ -2352,6 +2566,8 @@ function rebootText() {
 }
 
 document.querySelectorAll("[data-action=reboot]").forEach(b => b.addEventListener("click", async () => {
+  if (updating) return toast(UPDATING, true);
+  if (!await settled()) return toast(NOT_SENT, true);
   try {
     await post("/api/reboot");
     finish(rebootText(), true);
@@ -2364,6 +2580,7 @@ document.querySelectorAll("[data-action=reboot]").forEach(b => b.addEventListene
 let resetArmed = 0;
 $("reset").addEventListener("click", async () => {
   const b = $("reset");
+  if (updating) return toast(UPDATING, true);
   if (!resetArmed) {
     b.textContent = "Tap again to reset every setting";
     resetArmed = setTimeout(() => { resetArmed = 0; b.textContent = "Factory reset"; }, 4000);
@@ -2667,13 +2884,13 @@ function showSsid(ssid) {
 }
 
 // The pill under "Config mode": green once the car has every change saved, orange while one is
-// on its way or waiting to be written to the car's memory
+// on its way or waiting to be written to the car's memory ("Not saved" if the car couldn't write it)
 function showSaveState() {
   const saving = !!(sending || queued || st && st.unsaved);
   const p = $("savePill");
   p.hidden = finished || !st || !$("offline").hidden && !saving;
   p.className = "pill " + (saving ? "saving" : "saved");
-  p.lastChild.textContent = saving ? "Saving…" : "Saved";
+  p.lastChild.textContent = !saving ? "Saved" : st && st.saveFailed ? "Not saved" : "Saving…";
 }
 
 // ---------- live status ----------
@@ -2729,13 +2946,19 @@ function ledDriverText() {
 }
 
 function gotStatus(s) {
+  if (finished) return;   // a poll that was still on its way when Done or Reboot was pressed
   // The car restarted while this page stayed open (an update, or the phone rejoined its Wi-Fi
   // after one): load the page again, so the page, settings and firmware details are the new ones
-  if (s.boot && lastBoot && s.boot !== lastBoot && !finished && !updating) return location.reload();
+  if (s.boot && lastBoot && s.boot !== lastBoot && !updating) {
+    settled().then(sent => { if (sent) location.reload(); });
+    return;
+  }
   if (s.boot) lastBoot = s.boot;
   st = s;
+  if (queued && Date.now() - triedAt > SEND_AGAIN_MS) sendQueued(true, true);
   if ($("fw").textContent !== buildText(st)) $("fw").textContent = buildText(st);
   if (st.board && $("hw").textContent !== st.board) $("hw").textContent = st.board;
+  showRestarts();
   $("offline").hidden = true;
   updateHeader();
   // A status LED's lamp card picks out what the LED is showing now
@@ -2794,6 +3017,7 @@ async function poll() {
     try {
       gotStatus(await api("/api/status"));
     } catch (e) {
+      if (finished) return;
       $("offline").hidden = false;
       $("pill").className = "pill grey";
       $("pill").lastChild.textContent = "Offline";

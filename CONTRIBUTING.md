@@ -38,16 +38,16 @@ Actions, on pull requests and on pushes to `main` and `dev-*` branches (except c
 Markdown files), and by hand from the Actions tab. A PR shows one check per board. No laptop is needed to check that a change compiles.
 
 - **Download a build:** open the run (Actions tab, or the PR's checks > Details > Summary) and scroll
-  to *Artifacts*. Each board's zip has `firmware.bin` (the app: flash at `0x10000` or upload over
-  OTA), `firmware-factory.bin` (everything in one file: flash at `0x0`), and the separate
+  to *Artifacts*. Each board's zip has `firmware.bin` (the app: upload it over
+  Wi-Fi), `firmware-factory.bin` (everything in one file: flash at `0x0`), and the separate
   `bootloader.bin`, `partitions.bin` and `boot_app0.bin`. They're kept for 30 days.
 - **`firmware/` folder:** after each push to `main` (a merged PR, or a direct push) that builds
   cleanly, a bot commit puts each board's new app and full image
   into `firmware/<board>/`, named with the version, and updates `firmware/README.md`. Pull before
   pushing to `main`, as the bot commit lands a few minutes after yours. Don't edit
   `firmware/` by hand; old builds are in its git history.
-- **Receiver libraries:** SBUS, Sanwa SSL and RC PWM decoding live in their own public repos under
-  GazTech-Industries (`SBUS_decoder`, `Sanwa_SSL_Decoder`, `RC_PWM_Decoder`). `platformio.ini` pulls
+- **Receiver libraries:** SBUS, Sanwa SSL, iBUS and RC PWM decoding live in their own public repos under
+  GazTech-Industries (`SBUS_decoder`, `Sanwa_SSL_Decoder`, `IBUS_Decoder`, `RC_PWM_Decoder`). `platformio.ini` pulls
   them by git URL in `lib_deps`, so CI and laptops need nothing extra. A change to a decoder goes in
   its library repo first: bump `version` in its library.json and library.properties, and merging
   that tags `vX.Y.Z` automatically. Then a PixelDrift PR moves the `#vX.Y.Z` tag here.
@@ -59,6 +59,9 @@ Markdown files), and by hand from the Actions tab. A PR shows one check per boar
   board, whether the framework was reused or rebuilt, with a fingerprint of its libraries. Pushes
   to `dev-*` branches build too, so PRs into them start with a warm cache. If a cache ever looks
   wrong, delete it under Actions > Caches, or bump `FRAMEWORK_CACHE_SALT` in the workflow.
+- **PC tests:** the *PC tests* job runs every `test/<area>/run.py` and `tools/dns_reply_test.cpp`,
+  which need only Python and g++. Add a test as `test/<area>/run.py`, exiting with an error if it
+  fails, and it runs on every PR. To run one yourself: `python3 test/<area>/run.py`.
 - **Agents:** check a branch's build with the PR's checks, or with the Actions API
   (list the workflow runs for the branch, then read the failed job's log).
 - **Release dry run:** on a PR, the *Release and install page (dry run)* job runs the release and
@@ -91,16 +94,21 @@ A release is a version tag on `main`. GitHub Actions does the rest.
    [install page](https://gaztech-industries.github.io/PixelDrift/) (GitHub Pages).
 
 - **Pre-release:** a tag with a suffix, e.g. `v1.20.0-beta.1`, makes a GitHub pre-release with the
-  same files. The install page stays on the last full release.
+  same files. The install page stays on the last full release. A release published on GitHub with a
+  tag like that is marked as a pre-release too, and one with *Set as a pre-release* ticked stays off
+  the page.
 - **Tag spelling:** `v1.20.0` or `V1.20.0`. Before v1.20.1 only a lower-case `v` started the
   workflow, so the `V1.20.0` release got no files at first.
 - **Publishing a release on GitHub** starts the workflow too (the *release published* event),
   as does pushing the tag. Renaming a release's tag on GitHub starts nothing.
 - **A release with no files** (its tag didn't start the workflow): *Actions > Release > Run
   workflow*, type the tag (e.g. `V1.20.0`). It builds the tagged commit and adds the files to that
-  release, then updates the install page.
+  release, then updates the install page if that's the latest full release.
 - **Wrong tag?** If the check fails, delete the tag (`git push --delete origin v1.20.0` and
   `git tag -d v1.20.0`), fix it, and tag again. Re-running a release run replaces its files.
+  Re-running an older release leaves the install page on the latest one.
+- **Testing a change to the release steps:** `python3 test/release/run.py` runs them against a
+  pretend GitHub (nothing is published).
 - **The install page** is `installer/` (`index.html`, `boards.json` for board names and
   descriptions). A change to it on `main` republishes the page with the latest full release, and
   *Actions > Install page > Run workflow* republishes it by hand (optionally with an older tag).

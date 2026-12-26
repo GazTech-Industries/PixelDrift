@@ -9,7 +9,7 @@
 //        (also /apple-touch-icon-precomposed.png, which iPhones ask for anyway)
 // Anything else that isn't /api/ is redirected to /.
 //
-// API (all JSON):
+// API (all JSON). Reboot, reset, exit, update, rollback and restarts refuse (403) a web page from another site:
 //   GET  /api/config     the current settings. A Wi-Fi password shows as "********", and
 //                        sending "********" back leaves the password as it is.
 //   POST /api/config     change settings. Any part of config.json can be sent; keys that are
@@ -18,6 +18,8 @@
 //   GET  /config.json    the settings as a file download (export), named after the loaded
 //                        profile if there is one. Import is a POST /api/config.
 //   GET  /api/status     firmware, Wi-Fi and live car readings; "boot" changes at every start.
+//                        "unsaved" is true while a change isn't in config.json yet, and "saveFailed"
+//                        once writing it hasn't worked (it's tried again every 30 s).
 //                        "power" is the LED power limit: {"ma":1400,"wantMa":2600,"limitMa":2000,
 //                        "carPct":100,"extraPct":45}, the estimated current as sent and without the
 //                        limit (LEDs + board), and the car lamps' and underglow / spectator bar's
@@ -36,7 +38,8 @@
 //   GET  /api/board      what the page can choose from: this board's LED pins, the names used
 //                        in config.json for each list, and the limits. "onboardLedPin" is the
 //                        board's own RGB LED's GPIO (left out if it has none). "ledPower" is
-//                        false on a board with no LED power switch
+//                        false on a board with no LED power switch. "wifiButtonPin" is the GPIO
+//                        of the BOOT button that turns Wi-Fi back on (left out if there is none)
 //   POST /api/reboot     save (if needed) and restart
 //   POST /api/reset      factory reset: rebuild config.json from main.cpp's defaults, restart.
 //                        Saved profiles are kept.
@@ -83,6 +86,8 @@
 //                        saves and reboots into it and replies {"ok":true,"version":"0.9.0"}
 //                        first. Otherwise 400 {"ok":false,"error":"..."} and nothing changes.
 //   POST /api/rollback   boot the firmware in the other slot ("go back"), and reboot
+//   POST /api/restarts   clears the count of restarts the car didn't ask for (brownout, crash,
+//                        watchdog) that GET /api/status shows as unexpectedRestarts. See boot_info.h.
 
 #include "web.h"
 
@@ -98,6 +103,7 @@
 
 #include "config.h"
 #include "ota.h"
+#include "boot_info.h"
 #include "dns_reply.h"
 #include "ui_index_html.h"     // generated from ui/index.html by tools/embed_ui.py
 #include "ui_welcome_html.h"   // and from ui/welcome.html
@@ -112,8 +118,10 @@ namespace {
 constexpr const char* PASSWORD_MASK = "********";
 
 constexpr uint32_t SAVE_DELAY_MS     = 1000;   // save this long after the last change
+constexpr uint32_t SAVE_RETRY_MS     = 30000;  // if it couldn't be written, try again this much later
 constexpr uint32_t ACTION_DELAY_MS   = 500;    // let the reply reach the phone before Wi-Fi goes
 constexpr uint32_t STATION_POLL_MS   = 250;    // how often to check for a phone during the window
+constexpr uint32_t WIFI_BUTTON_MS    = 50;     // the BOOT button must stay up, or down, this long to count
 constexpr size_t   MAX_POST_BYTES    = 16384;  // a full config.json is about 7 KB with 64 lamps
 // The access point's transmit power. Many ESP32-S3 / C3 SuperMini boards can't transmit at full
 // power (a poorly matched chip antenna and a small 3.3 V regulator), and the access point never
@@ -136,7 +144,7 @@ constexpr uint8_t  NO_OUTPUT         = 0xFF;
 constexpr uint32_t LIVE_MS           = 100;    // how often /api/live sends the readings
 constexpr size_t   LIVE_MAX_WAITING  = 2;      // skip a reading while a phone is this far behind
 constexpr uint32_t LIVE_RETRY_MS     = 1000;   // the page reconnects this soon if the stream drops
-constexpr uint32_t LIVE_STUCK_MS     = 3000;   // drop the listeners if they stay behind this long
+constexpr uint32_t LIVE_STUCK_MS     = 3000;   // drop a listener that hasn't answered for this long
 constexpr uint32_t UPDATE_STALE_MS   = 15000;  // an upload that has sent nothing for this long is dropped
 
 // The access point's address. Set up like the ESCape32 Wi-Fi link: the board is the gateway and
@@ -191,6 +199,13 @@ uint32_t lastStationPollMs = 0;
 uint8_t stations = 0;   // phones (or laptops) joined to the access point at the last check
 uint32_t lastLiveMs = 0;
 uint32_t liveBehindMs = 0;   // when the pages on /api/live fell behind, 0 while they keep up
+// The BOOT button turns Wi-Fi back on, but only while it's off (see webBegin). The pin is left
+// alone until Wi-Fi first turns off, and a press only counts once the button has been seen up,
+// so a button held through power-up (or still held from before) does nothing.
+uint8_t  wifiButtonPin = PIN_NONE;
+bool     wifiButtonDown = true;      // as last read; starts down, so it has to be seen up first
+bool     wifiButtonArmed = false;    // seen up for WIFI_BUTTON_MS since Wi-Fi went off
+uint32_t wifiButtonChangedMs = 0;
 char     apSsid[WIFI_SSID_LEN] = "";
 char     chipSuffix[WIFI_SUFFIX_LEN] = "";   // the Wi-Fi name end used when none is set: 4 hex digits of the MAC
 
@@ -201,7 +216,8 @@ Config pending;
 bool   havePending = false;
 Config bootConfig;          // the settings the board started with (for "needs a reboot")
 bool   saveDue = false;
-uint32_t lastChangeMs = 0;
+bool   saveFailed = false;   // the last try didn't work, so the change isn't in config.json yet
+uint32_t lastChangeMs = 0;   // the last change, or the last failed save
 Config profileScratch;      // web task only: settings on their way to or from a profile file
 
 struct Locked {
@@ -414,6 +430,7 @@ void handleIdentify(AsyncWebServerRequest* request, JsonVariant& json) {
 void handleBoard(AsyncWebServerRequest* request) {
     JsonDocument doc;
     configDescribe(doc.to<JsonObject>());
+    if (wifiButtonPin != PIN_NONE) doc["wifiButtonPin"] = wifiButtonPin;   // the BOOT button (see webBegin)
     sendJson(request, 200, doc);
 }
 
@@ -431,6 +448,7 @@ void statusJson(JsonDocument& doc) {
         Locked l;
         doc["rebootNeeded"] = configNeedsReboot(bootConfig, latest());
         doc["unsaved"] = havePending || saveDue;
+        doc["saveFailed"] = saveFailed;
     }
     doc["previewLights"] = previewLights.load();
     doc["identify"] = identifyAt(millis(), nullptr);
@@ -445,9 +463,10 @@ void handleStatus(AsyncWebServerRequest* request) {
 
 // The live readings for pages listening on /api/live. Called from webLoop.
 // A phone that walks out of range, sleeps or drops the connection without closing it stops
-// taking readings, and its queue fills up. That's skipped readings for every page, so if they
-// stay behind for LIVE_STUCK_MS every listener is dropped: a page that's still open reconnects
-// a second later (and polls meanwhile), and the stale connection and its queue are freed.
+// taking readings, and its queue fills up. That's skipped readings for every page, until the TCP
+// library drops that connection after LIVE_STUCK_MS without an answer (see live.onConnect).
+// Never call live.close(): each connection it closes takes itself off the list that close() is
+// walking through, so it reads freed memory and can restart the board (ESPAsyncWebServer 3.12.1).
 void sendLive(uint32_t now) {
     if (live.count() == 0) {
         liveBehindMs = 0;
@@ -457,8 +476,7 @@ void sendLive(uint32_t now) {
         if (liveBehindMs == 0) {
             liveBehindMs = now | 1;   // never 0, which means "keeping up"
         } else if (now - liveBehindMs >= LIVE_STUCK_MS) {
-            logOut->printf("[web] /api/live: %u page(s) stopped taking readings, dropping them\n", unsigned(live.count()));
-            live.close();
+            logOut->printf("[web] /api/live: a page has stopped taking readings (%u listening)\n", unsigned(live.count()));
             liveBehindMs = 0;
         }
         return;
@@ -510,7 +528,29 @@ void handlePreview(AsyncWebServerRequest* request, JsonVariant& json) {
     sendOk(request);
 }
 
+void sendError(AsyncWebServerRequest* request, int code, const String& error) {
+    JsonDocument doc;
+    doc["ok"] = false;
+    doc["error"] = error;
+    sendJson(request, code, doc);
+}
+
+// True if a browser sent this for a page that isn't the car's. Any web page open on a phone that's on
+// the car's Wi-Fi can send a plain POST here without the browser asking first, so the requests that
+// don't need JSON (reset, reboot, Done, firmware) check. Browsers name the page's site in "Origin";
+// tools (curl, tools/ota_upload.py) don't send it, and are let through.
+bool fromAnotherSite(AsyncWebServerRequest* request) {
+    if (!request->hasHeader("Origin")) return false;
+    const String origin = request->header("Origin");
+    if (!origin.startsWith("http://")) return true;
+    const String site = origin.substring(7);
+    return site != WiFi.softAPIP().toString() && !dnsNameIsOurs(site.c_str(), apSsid);
+}
+
+constexpr const char* OTHER_SITE_ERROR = "Only the car's own page can do that";
+
 void queueAction(AsyncWebServerRequest* request, Action a) {
+    if (fromAnotherSite(request)) return sendError(request, 403, OTHER_SITE_ERROR);
     actionAtMs = millis() + ACTION_DELAY_MS;
     action = a;
     sendOk(request);
@@ -523,16 +563,10 @@ AsyncWebServerRequest* updateOwner = nullptr;
 String   updateError;
 uint32_t updateLastMs = 0;
 
-void sendError(AsyncWebServerRequest* request, int code, const String& error) {
-    JsonDocument doc;
-    doc["ok"] = false;
-    doc["error"] = error;
-    sendJson(request, code, doc);
-}
-
 void handleUpdateBody(AsyncWebServerRequest* request, uint8_t* data, size_t len, size_t index, size_t total) {
     const uint32_t now = millis();
     if (index == 0) {
+        if (fromAnotherSite(request)) return;   // refused at the end
         if (updateOwner != nullptr && now - updateLastMs < UPDATE_STALE_MS) return;   // busy: refused at the end
         if (updateOwner != nullptr) otaAbort();   // an old upload that went quiet
         updateOwner = request;
@@ -554,6 +588,7 @@ void handleUpdateBody(AsyncWebServerRequest* request, uint8_t* data, size_t len,
 }
 
 void handleUpdateDone(AsyncWebServerRequest* request) {
+    if (fromAnotherSite(request)) return sendError(request, 403, OTHER_SITE_ERROR);
     if (updateOwner != request) {
         sendError(request, otaBusy() ? 409 : 400, otaBusy() ? "Another update is being sent" : "No firmware arrived");
         return;
@@ -688,6 +723,16 @@ void handleFavicon(AsyncWebServerRequest* request) {
     sendAppFile(request, "image/x-icon", UI_FAVICON_ICO, UI_FAVICON_ICO_LEN, false);   // 16, 32 and 48 px
 }
 
+// Refuses a request sent in chunks, whose length isn't known up front. Browsers, curl and
+// tools/ota_upload.py all give a length. ESPAsyncWebServer 3.12.1 can write past the end of its
+// buffer when a chunked request's X-Expected-Entity-Length is smaller than its body. Added before
+// the API's handlers, so it's asked first.
+class ChunkedRefuser : public AsyncWebHandler {
+public:
+    bool canHandle(AsyncWebServerRequest* request) const override { return request->hasHeader("Transfer-Encoding"); }
+    void handleRequest(AsyncWebServerRequest* request) override { sendError(request, 411, "Send the request with its length"); }
+};
+
 // The DNS server: answers the car's own names and the phones' internet checks, and nothing else
 // (see dns_reply.h). Replies are built on AsyncUDP's task; apSsid doesn't change while it runs.
 void startDns() {
@@ -700,9 +745,38 @@ void startDns() {
     if (!dns.listen(DNS_PORT_NUMBER)) logOut->println("[wifi] couldn't start the DNS server");
 }
 
+// Start watching the BOOT button: called when Wi-Fi turns off, never at power-up. The chip
+// reads its boot mode from this pin at reset only, so using it as an input afterwards is safe.
+void watchWifiButton() {
+    if (wifiButtonPin == PIN_NONE) return;
+    pinMode(wifiButtonPin, INPUT_PULLUP);
+    wifiButtonDown = true;
+    wifiButtonArmed = false;
+    wifiButtonChangedMs = millis();
+}
+
+// True once for each press of the BOOT button, after it has been seen up. Only called while
+// Wi-Fi is off.
+bool wifiButtonPressed(uint32_t now) {
+    if (wifiButtonPin == PIN_NONE) return false;
+    const bool down = digitalRead(wifiButtonPin) == LOW;
+    if (down != wifiButtonDown) {
+        wifiButtonDown = down;
+        wifiButtonChangedMs = now;
+        return false;
+    }
+    if (now - wifiButtonChangedMs < WIFI_BUTTON_MS) return false;
+    if (!down) {
+        wifiButtonArmed = true;
+        return false;
+    }
+    if (!wifiButtonArmed) return false;
+    wifiButtonArmed = false;
+    return true;
+}
+
 void wifiOff(const char* why) {
-    live.close();
-    server.end();
+    server.end();   // pages still on /api/live are dropped by the TCP library (see sendLive)
     dns.close();
     WiFi.softAPdisconnect(true);
     WiFi.mode(WIFI_OFF);
@@ -715,7 +789,8 @@ void wifiOff(const char* why) {
     previewColour = NO_COLOUR;
     orderTestOutput = NO_OUTPUT;
     previewUg = NUM_UG_FX;
-    logOut->printf("[wifi] %s, Wi-Fi off\n", why);
+    watchWifiButton();
+    logOut->printf("[wifi] %s, Wi-Fi off%s\n", why, wifiButtonPin != PIN_NONE ? " (press BOOT to turn it back on)" : "");
 }
 
 // Copy a change from the page into `config`. Returns true if there was one.
@@ -725,6 +800,7 @@ bool applyPending() {
     config = pending;
     havePending = false;
     saveDue = true;
+    saveFailed = false;   // a new change gets a normal try
     lastChangeMs = millis();
     return true;
 }
@@ -734,7 +810,8 @@ void saveNow() {
     {
         Locked l;   // configSave() tidies `config` in place before writing it
         ok = configSave();
-        saveDue = false;
+        saveDue = saveFailed = !ok;   // keep trying, and the page says "Not saved" meanwhile
+        lastChangeMs = millis();
     }
     logOut->println(ok ? "[web] saved config.json" : "[web] couldn't save config.json");
 }
@@ -785,23 +862,9 @@ void runAction(uint8_t a) {
     }
 }
 
-}  // namespace
-
-void webBegin(Print& log, WebStatusFiller status) {
-    logOut = &log;
-    statusFiller = status;
-    lock = xSemaphoreCreateMutex();
-    bootConfig = config;
-    uint8_t mac[6];
-    esp_read_mac(mac, ESP_MAC_WIFI_SOFTAP);
-    snprintf(chipSuffix, sizeof chipSuffix, "%02X%02X", mac[4], mac[5]);
-
-    if (driveAfterRestart == DRIVE_MAGIC) {
-        driveAfterRestart = 0;
-        logOut->println("[wifi] restarted to drive with new settings, so Wi-Fi stays off until a power cycle");
-        return;
-    }
-
+// Opens the access point and starts the web and DNS servers, with the join window from
+// config.json. At power-up, and when the BOOT button is pressed while Wi-Fi is off.
+bool startWifi(const char* why) {
     // Always "PixelDrift-" + the end set on the Setup page, or the chip's own 4 hex digits
     snprintf(apSsid, sizeof apSsid, WIFI_SSID_PREFIX "%s", config.wifi.suffix[0] != '\0' ? config.wifi.suffix : chipSuffix);
     const bool open = config.wifi.password[0] == '\0';
@@ -814,11 +877,41 @@ void webBegin(Print& log, WebStatusFiller status) {
     if (!WiFi.softAP(apSsid, open ? nullptr : config.wifi.password)) {
         logOut->println("[wifi] couldn't start the access point");
         WiFi.mode(WIFI_OFF);
-        return;
+        watchWifiButton();   // so the button can try again
+        return false;
     }
     WiFi.setTxPower(AP_TX_POWER);   // see AP_TX_POWER
     startDns();
+    server.begin();   // the routes stay registered while the server is stopped (webBegin)
 
+    action = ACTION_NONE;   // one that arrived as Wi-Fi went off last time (e.g. a restart) is long out of date
+    const uint32_t now = millis();
+    apStartMs = now;
+    apWindowMs = uint32_t(config.wifi.apWindowS) * 1000;
+    lastStationPollMs = now;
+    stations = 0;
+    liveBehindMs = 0;
+    wifiState = WIFI_STATE_WINDOW;
+    logOut->printf("[wifi] %s: access point \"%s\" (%s) at %s, channel %u, %.1f dBm, %u s to join\n", why, apSsid,
+                   open ? "open" : "password", WiFi.softAPIP().toString().c_str(), unsigned(WiFi.channel()),
+                   int(WiFi.getTxPower()) / 4.0f, config.wifi.apWindowS);
+    return true;
+}
+
+}  // namespace
+
+void webBegin(Print& log, WebStatusFiller status, uint8_t bootButtonPin) {
+    logOut = &log;
+    statusFiller = status;
+    wifiButtonPin = bootButtonPin;
+    lock = xSemaphoreCreateMutex();
+    bootConfig = config;
+    uint8_t mac[6];
+    esp_read_mac(mac, ESP_MAC_WIFI_SOFTAP);
+    snprintf(chipSuffix, sizeof chipSuffix, "%02X%02X", mac[4], mac[5]);
+
+    // The routes are registered once. server.begin() / end() start and stop the server as Wi-Fi
+    // turns on and off (startWifi / wifiOff).
     server.on("/", HTTP_GET | HTTP_HEAD, handleWelcome);
     server.on("/settings", HTTP_GET | HTTP_HEAD, handleIndex);
     server.on("/manifest.webmanifest", HTTP_GET | HTTP_HEAD, handleManifest);
@@ -827,6 +920,7 @@ void webBegin(Print& log, WebStatusFiller status) {
     server.on("/icon-512.png", HTTP_GET | HTTP_HEAD, handleIcon512);
     server.on("/apple-touch-icon.png", HTTP_GET | HTTP_HEAD, handleAppleIcon);
     server.on("/apple-touch-icon-precomposed.png", HTTP_GET | HTTP_HEAD, handleAppleIcon);
+    server.addHandler(new ChunkedRefuser());
     server.on("/api/config", HTTP_GET, handleGetConfig);
     AsyncCallbackJsonWebHandler& post = server.on("/api/config", HTTP_POST, handlePostConfig);
     post.setMaxContentLength(MAX_POST_BYTES);
@@ -843,11 +937,19 @@ void webBegin(Print& log, WebStatusFiller status) {
     server.on("/api/drive", HTTP_POST, handleDrive);
     server.on("/api/update", HTTP_GET, handleGetUpdate);
     server.on("/api/update", HTTP_POST, handleUpdateDone, nullptr, handleUpdateBody);
+    server.on("/api/restarts", HTTP_POST, [](AsyncWebServerRequest* r) {
+        if (fromAnotherSite(r)) return sendError(r, 403, OTHER_SITE_ERROR);
+        clearUnexpectedRestarts();
+        r->send(200, "application/json", "{\"ok\":true}");
+    });
     server.on("/api/rollback", HTTP_POST, [](AsyncWebServerRequest* r) {
         if (!otaCanGoBack()) return sendError(r, 400, "There's no other firmware to go back to");
         queueAction(r, ACTION_ROLLBACK);
     });
-    live.onConnect([](AsyncEventSourceClient* client) { client->send("hello", nullptr, 0, LIVE_RETRY_MS); });
+    live.onConnect([](AsyncEventSourceClient* client) {
+        client->client()->setAckTimeout(LIVE_STUCK_MS);   // drop just this page if it stops answering
+        client->send("hello", nullptr, 0, LIVE_RETRY_MS);
+    });
     server.addHandler(&live);
     // Internet checks, as the ExpressLRS page answers them (see AP_IP). Windows: its check goes to
     // logout.net, so Windows sees a sign-in network with no internet. Android's /generate_204,
@@ -858,19 +960,24 @@ void webBegin(Print& log, WebStatusFiller status) {
     server.on("/wpad.dat", HTTP_GET, [](AsyncWebServerRequest* r) { r->send(404); });
     server.on("/success.txt", HTTP_GET, [](AsyncWebServerRequest* r) { r->send(200); });
     server.onNotFound(handleNotFound);
-    server.begin();
 
-    apStartMs = millis();
-    apWindowMs = uint32_t(config.wifi.apWindowS) * 1000;
-    wifiState = WIFI_STATE_WINDOW;
-    logOut->printf("[wifi] access point \"%s\" (%s) at %s, channel %u, %.1f dBm, %u s to join\n", apSsid,
-                   open ? "open" : "password", WiFi.softAPIP().toString().c_str(), unsigned(WiFi.channel()),
-                   int(WiFi.getTxPower()) / 4.0f, config.wifi.apWindowS);
+    if (driveAfterRestart == DRIVE_MAGIC) {
+        driveAfterRestart = 0;
+        watchWifiButton();
+        logOut->printf("[wifi] restarted to drive with new settings, so Wi-Fi stays off until a power cycle%s\n",
+                       wifiButtonPin != PIN_NONE ? " or the BOOT button" : "");
+        return;
+    }
+    startWifi("power-up");
 }
 
 bool webLoop() {
-    if (wifiState == WIFI_STATE_OFF) return false;
     const uint32_t now = millis();
+    if (wifiState == WIFI_STATE_OFF) {
+        // The BOOT button turns Wi-Fi back on, as at power-up (join window, then config mode)
+        if (wifiButtonPressed(now)) startWifi("BOOT button pressed");
+        return false;
+    }
 
     // Checked in config mode too, for the status LED (phone joined, or Wi-Fi on with nobody there)
     const bool polled = now - lastStationPollMs >= STATION_POLL_MS;
@@ -883,6 +990,7 @@ bool webLoop() {
             wifiState = WIFI_STATE_CONFIG;
             logOut->println("[wifi] phone joined, config mode (Wi-Fi stays on until Done or a power cycle)");
         } else if (now - apStartMs >= apWindowMs) {
+            if (saveDue) saveNow();   // a brightness just set with the Steering dimmer: nothing saves it later
             wifiOff("nobody joined");
             return false;
         }
@@ -890,7 +998,9 @@ bool webLoop() {
 
     const bool changed = applyPending();
     if (changed) logOut->println("[web] settings changed");
-    if (saveDue && now - lastChangeMs >= SAVE_DELAY_MS) saveNow();
+    // millis() again, not `now`: applyPending() can set lastChangeMs a millisecond after `now`, and
+    // then the difference wraps round to a huge number and every step of a slider would be saved
+    if (saveDue && millis() - lastChangeMs >= (saveFailed ? SAVE_RETRY_MS : SAVE_DELAY_MS)) saveNow();
 
     const uint8_t a = action;
     if (a != ACTION_NONE && int32_t(now - actionAtMs) >= 0) {

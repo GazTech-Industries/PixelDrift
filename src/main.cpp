@@ -9,8 +9,8 @@
 //   MAJOR a breaking change, e.g. old config.json or profiles no longer load (MINOR and FIX go to 0)
 // The build date comes from tools/build_date.py at build time.
 #define VERSION_MAJOR 1
-#define VERSION_MINOR 20
-#define VERSION_FIX 2
+#define VERSION_MINOR 24
+#define VERSION_FIX 28
 
 #include <Arduino.h>
 #define FASTLED_INTERNAL //Supress FastLED pragma warning
@@ -20,6 +20,7 @@
 #include "ota.h"      // firmware updates over Wi-Fi
 #include "led_rmt.h"  // PixelDrift's own RMT LED driver (ESP32-S3)
 #include "battery.h"  // battery monitor and low-voltage cutoff (BATT_VOLTAGE_LVC)
+#include "boot_info.h"  // why the car started, and the throttle/steering centre kept across restarts
 
 // #define DEBUG_PRINT
 
@@ -331,19 +332,20 @@ the battery while the ESP32 sleeps. Unplug the battery soon after a cutoff.
 
 /* #### Pick ONE receiver type: the default for a new config.json #### */
 /*
-SBUS, Sanwa and PWM receivers are all built in. config.json picks the one in use at boot, and the
+SBUS, Sanwa, iBUS and PWM receivers are all built in. config.json picks the one in use at boot, and the
 RC screen on the web page can change it (that needs a reboot). The type and channel count below
 are only the factory defaults.
 A PWM receiver has up to 4 wires: CH1 steering on GPIO 6, CH2 throttle on GPIO 5, CH3 Aux 1 on
 GPIO 7 and CH4 Aux 2 on the RX pin (GPIO44) (on the SuperMini; see RC_INPUT_PINS for the others).
 GPIO 5, 6 and 7 can't drive LEDs while config.json picks a PWM receiver. Aux 1 and Aux 2 do the
 AUX1 / AUX2 jobs below, set on the RC screen like SBUS.
-The PixelDrift PCB has two PWM wires: throttle on RX (GPIO44), always, and a second wire (GPIO1) that
+The PixelDrift PCB has two PWM wires: throttle on RX1 (GPIO44), always, and a second wire, RX2 (GPIO1), that
 the RC screen sets to steering or Aux 1 (config.json rc.pwmWire2; PWM_WIRE2 below is the default).
 */
 // #define RC_PWM
 #define SBUS
 // #define SANWA
+// #define IBUS
 // Two-wire boards (PixelDrift PCB): the second PWM wire's factory default, PWM_WIRE2_STEERING or PWM_WIRE2_AUX1
 #define PWM_WIRE2 pixeldrift::PWM_WIRE2_STEERING
 
@@ -356,6 +358,7 @@ Currently the code supports the following receiver types:
  - PWM (2 to 4 channels: steering, throttle, then Aux 1 and Aux 2 if they're wired)
  - SBUS (3 channels, 4 channels, 5 channels, 6 channels, 7 channels, or 8 channels)
  - SANWA (3 channels or 4 channels)
+ - IBUS (3 channels to 8 channels, like SBUS; FlySky receivers send 14 or 18)
 
 Channel useage is as follows:
 CH1 - Steering - Used for steering input to drive turn signals and steering angle.
@@ -431,6 +434,10 @@ int turboTrigger = 50;
 int throttleDeadband = 2;
 int steeringDeadband = 2;
 
+// Measure the throttle and steering centre from the receiver at every power-up (true), or use the
+// centre saved from the last time it was measured (false). The RC page sets it.
+const bool learnCentreAtPowerUp = true;
+
 // #####################################
 // ### END OF USER CONFIGURABLE AREA ###
 // #####################################
@@ -450,11 +457,13 @@ int steeringDeadband = 2;
 const uint32_t ledTestStepMs = 5000;  // How long each LED test step is shown for
 
 // The receiver picked above, as the factory default for config.json's rc.protocol
-#if defined(SBUS) + defined(SANWA) + defined(RC_PWM) > 1
-    #error "Define only one of RC_PWM, SBUS or SANWA"
+#if defined(SBUS) + defined(SANWA) + defined(IBUS) + defined(RC_PWM) > 1
+    #error "Define only one of RC_PWM, SBUS, SANWA or IBUS"
 #endif
 #if defined(SANWA)
     const uint8_t BUILD_RC_PROTOCOL = pixeldrift::RC_PROTO_SANWA;
+#elif defined(IBUS)
+    const uint8_t BUILD_RC_PROTOCOL = pixeldrift::RC_PROTO_IBUS;
 #elif defined(RC_PWM)
     const uint8_t BUILD_RC_PROTOCOL = pixeldrift::RC_PROTO_PWM;
 #else
@@ -550,8 +559,8 @@ uint16_t specLedCount = 0;
         // Two PWM wires: throttle on RX, always, and a second wire that config.json's rc.pwmWire2
         // makes steering or Aux 1 (see RC_INPUT_PINS)
         #define PWM_TWO_WIRES
-        constexpr uint8_t THROTTLE_RC_PIN = 44;
-        constexpr uint8_t SECOND_RC_PIN   = 1;    // PWM2 on the relay v2 board (GPIO6 is not connected)
+        constexpr uint8_t THROTTLE_RC_PIN = 44;   // RX1 on J18, also the serial receivers' input
+        constexpr uint8_t SECOND_RC_PIN   = 1;    // RX2 on J18 (net PWM2; GPIO6 is not connected)
     #endif    
 #endif
 
@@ -562,6 +571,15 @@ uint16_t specLedCount = 0;
     constexpr uint8_t ONBOARD_RGB_PIN = 48;
 #else
     constexpr uint8_t ONBOARD_RGB_PIN = pixeldrift::PIN_NONE;   // the XIAOs have no RGB LED
+#endif
+
+// The BOOT button, which turns Wi-Fi back on while it's off (see web.h). It's a strapping pin, so
+// the firmware leaves it alone until Wi-Fi has turned off and never reads it at power-up.
+// PIN_NONE where there's no usable button: the XIAO ESP32C3's (GPIO9) is one of its LED pins.
+#if defined (BOARD_SEEED_XIAO_ESP32S3) || defined (BOARD_ESP32_S3_SUPER_MINI) || defined (BOARD_PIXELDRIVT_REV_1_0)
+    constexpr uint8_t BOOT_BUTTON_PIN = 0;
+#else
+    constexpr uint8_t BOOT_BUTTON_PIN = pixeldrift::PIN_NONE;
 #endif
 
 // The battery voltage divider (see "Battery low-voltage cutoff" in the config area): an ADC1 pin, so
@@ -598,8 +616,14 @@ uint16_t specLedCount = 0;
                                   X(8, "") X(9, "") X(10, "") X(11, "") X(12, "") X(13, "")
     #elif defined (BOARD_PIXELDRIVT_REV_1_0)
         // Only GPIO2 to 5 reach the LED socket (J17), through the 5 V buffer, so an output can be
-        // swapped onto another J17 data pin but nowhere else. Named after the J17 pin on the page.
-        #define BOARD_LED_PINS(X) X(2, "J17 pin 3") X(3, "J17 pin 4") X(4, "J17 pin 5") X(5, "J17 pin 8")
+        // swapped onto another J17 data pin but nowhere else. Named on the page after the J17 pin and
+        // the label printed on the back of the board.
+        #define BOARD_LED_PINS(X) X(2, "J17 pin 3, RGB") X(3, "J17 pin 4, RGBW") \
+                                  X(4, "J17 pin 5, SPEC") X(5, "J17 pin 8, UG")
+        // These pins only go to the LED buffer (U8), whose inputs have no pull-down on the board, so
+        // setup() drives them all low first and the battery cutoff holds them all low. Not for boards
+        // where a receiver can be wired to one of the pins.
+        #define LED_PINS_ONLY_DRIVE_LEDS
     #endif
 #endif
 #if !defined(BOARD_LED_PINS)
@@ -615,6 +639,8 @@ static_assert(boardHasLedPin(RGB_LED_PIN) && boardHasLedPin(UG_LED_PIN) &&
               boardHasLedPin(RGBW_LED_PIN) && boardHasLedPin(SPEC_LED_PIN) &&
               (!BOARD_HAS_LED_POWER || boardHasLedPin(LEDPWRPIN)),
               "The default LED pins must be in the board's BOARD_LED_PINS list");
+static_assert(BOOT_BUTTON_PIN == pixeldrift::PIN_NONE || !boardHasLedPin(BOOT_BUTTON_PIN),
+              "The BOOT button can't be one of the board's LED pins");
 // LED power switch pin. Held low on the build default pin from power-up, then moved to
 // config.json's pin once that has loaded (in setup()). PIN_NONE = no usable pin, or a board
 // with no switch (LEDpwr() then does nothing).
@@ -647,7 +673,7 @@ bool pageShowingLeds = false;
 #elif defined (BOARD_ESP32_S3_SUPER_MINI)
     static const char* const RC_INPUT_PIN_LABELS[] = { "GPIO5", "GPIO6", "GPIO7", "RX (GPIO44)" };
 #elif defined (BOARD_PIXELDRIVT_REV_1_0)    
-    static const char* const RC_INPUT_PIN_LABELS[] = { "PWM1 / RX (GPIO44)", "PWM2 (GPIO1)" };
+    static const char* const RC_INPUT_PIN_LABELS[] = { "RX1 (GPIO44)", "RX2 (GPIO1)" };   // as printed by J18
 #else
     #error "No RC input pin labels for this board"
 #endif
@@ -853,7 +879,10 @@ void LEDpwr(uint8_t state){
 // Which position a multi-position switch is in: 0 at the calibrated low end (lo), positions-1 at
 // the high end (hi), rounding to the nearest position in between. Works for any switch from 2 to
 // 9 positions, as long as its positions are evenly spaced. Used for serial and PWM receivers.
-uint16_t switchPosition(uint16_t pulse, uint16_t lo, uint16_t hi, uint8_t positions){
+// A reading can sit right on the edge between two positions (a 3-position switch in the middle, set as
+// 2 positions) and jitter across it. So once it's in the higher one (last), it stays there until it's a
+// tenth of a step under the edge.
+uint16_t switchPosition(uint16_t pulse, uint16_t lo, uint16_t hi, uint8_t positions, uint16_t last){
     if (positions < 2 || hi <= lo || pulse <= lo){
         return 0;
     }
@@ -861,11 +890,16 @@ uint16_t switchPosition(uint16_t pulse, uint16_t lo, uint16_t hi, uint8_t positi
         return positions - 1;
     }
     const uint32_t span = hi - lo;
-    return ((uint32_t)(pulse - lo) * (positions - 1) + span / 2) / span;
+    const uint32_t steps = (uint32_t)(pulse - lo) * (positions - 1) + span / 2;
+    const uint16_t pos = steps / span;
+    if (last > pos && last < positions){
+        return (steps + span / 10) / span;
+    }
+    return pos;
 }
 
-// Both serial decoders are built in, on the same port. Only the one config.json picks is
-// started (SerialRC_begin()), so the other never touches the port.
+// All three serial decoders are built in, on the same port. Only the one config.json picks is
+// started (SerialRC_begin()), so the others never touch the port.
 #include "sanwa_ssl.h"
 
 #if defined(ESP32)
@@ -887,6 +921,16 @@ uint16_t switchPosition(uint16_t pulse, uint16_t lo, uint16_t hi, uint8_t positi
 #endif
 static_assert(pixeldrift::MAX_RC_CHANNELS <= gti::SbusData::NUM_CH, "more RC channels than SBUS carries");
 
+// FlySky iBUS: 115200 baud 8N1, not inverted, channels in microseconds. Decoded by the Gaz Tech
+// Industries iBUS library (GazTech-Industries/IBUS_Decoder), which finds frames by the quiet gap
+// between them like the SBUS one, and only takes a frame whose 0x20 0x40 header and checksum are
+// right, so lost bytes cost one frame and can't leave it locked onto the wrong byte.
+#include "ibus_decoder.h"
+#if defined(ESP32)
+    gti::IbusRx Ibus_rx(&RX_BUS, RC_RX_PIN, RC_TX_PIN);
+#endif
+static_assert(pixeldrift::MAX_RC_CHANNELS <= gti::IbusData::NUM_CH, "more RC channels than iBUS carries");
+
     // The latest frame's channel readings, CH1 first, whichever serial receiver sent it
     uint16_t rcRaw[pixeldrift::MAX_RC_CHANNELS] = {};
 
@@ -901,7 +945,7 @@ static_assert(pixeldrift::MAX_RC_CHANNELS <= gti::SbusData::NUM_CH, "more RC cha
 // run from power-up. uartErrors is bumped from the serial port's event task.
 struct SerialRcLink {
     uint32_t frames = 0;           // frames decoded
-    uint32_t lostFrames = 0;       // SBUS frames with the receiver's "lost frame" flag
+    uint32_t lostFrames = 0;       // SBUS frames with the receiver's "lost frame" flag (Sanwa and iBUS have none)
     uint32_t failsafeFrames = 0;   // SBUS frames with the receiver's failsafe flag
     volatile uint32_t uartErrors = 0;   // framing, parity, break and overflow errors on the port
     bool     anyFrame = false;     // a frame has come in since power-up
@@ -918,6 +962,9 @@ uint32_t rcLinkSecondFrames = 0;
 void SerialRC_begin(){
     if (rcProtocol == pixeldrift::RC_PROTO_SANWA){
         Ssl_rx.Begin();
+    }
+    else if (rcProtocol == pixeldrift::RC_PROTO_IBUS){
+        Ibus_rx.Begin();
     }
     else{
         Sbus_rx.Begin();
@@ -958,6 +1005,23 @@ bool SerialRC_read(bool& good){
         good = true;
         return true;
     }
+    // iBUS has no failsafe or lost-frame flag: a receiver that has lost the transmitter either
+    // stops sending (caught by the frame age, see updateRcSignal()) or sends the failsafe
+    // positions set on the transmitter, which look like sticks
+    if (rcProtocol == pixeldrift::RC_PROTO_IBUS){
+        if (!Ibus_rx.Read()){
+            return false;
+        }
+        const gti::IbusData d = Ibus_rx.data();
+        for (uint8_t i = 0; i < pixeldrift::MAX_RC_CHANNELS; i++){
+            rcRaw[i] = d.ch[i];
+        }
+        rcLink.frames++;
+        rcLink.lastFrameMs = millis();
+        rcLink.anyFrame = true;
+        good = true;
+        return true;
+    }
     if (!Sbus_rx.Read()){
         return false;
     }
@@ -966,8 +1030,9 @@ bool SerialRC_read(bool& good){
     // A real lost frame can't carry new stick moves. A receiver that flags frames whose
     // sticks move is misusing the flag, so from then on only its failsafe flag counts.
     // Only between two flagged frames: a receiver may jump to its failsafe positions on the
-    // first lost frame, but after that they stay put.
-    if (d.lost_frame && rcLink.lostFlag && !d.failsafe && !rcLink.lostFlagIgnored &&
+    // first lost frame, but after that they stay put. Nor after a failsafe frame: the sticks
+    // move from the failsafe positions to the real ones as the transmitter comes back.
+    if (d.lost_frame && rcLink.lostFlag && !d.failsafe && !rcLink.failsafeFlag && !rcLink.lostFlagIgnored &&
         rcChannelsMoved(rcRaw, d.ch, n)){
         rcLink.lostFlagIgnored = true;
         Terminal.println("[rc] The receiver sets SBUS \"lost frame\" on live frames, so only its failsafe flag counts");
@@ -990,9 +1055,13 @@ bool SerialRC_read(bool& good){
 // checksum, and the decoder only takes a frame whose checksum and channel values (500 to
 // 2500 us) are right. After lost bytes it counts the broken frame and starts again at the
 // next header or quiet gap, so it can't stay locked on the wrong byte the way SBUS could.
+// iBUS counts each burst between quiet gaps that wasn't only whole frames with a good checksum.
 uint32_t SerialRC_badFrames(){
     if (rcProtocol == pixeldrift::RC_PROTO_SANWA){
         return Ssl_rx.bad_frames();
+    }
+    if (rcProtocol == pixeldrift::RC_PROTO_IBUS){
+        return Ibus_rx.bad_frames();
     }
     return Sbus_rx.bad_frames();
 }
@@ -1134,7 +1203,7 @@ void SerialRC_resetRange(uint8_t channel) {
 }
 
 bool SerialRC_pulseValidator(uint8_t channel, unsigned long pulse) {
-    // Anything either serial receiver can send: SBUS 0..2047 (16..1968 measured), Sanwa 500..2500 us.
+    // Anything a serial receiver can send: SBUS 0..2047 (16..1968 measured), Sanwa and iBUS 500..2500 us.
     // The old 992 +/- 976 window threw away Sanwa ends above 1968 us, which moved its centre.
     (void)channel;
     return pulse >= pixeldrift::RC_CAL_MIN && pulse <= pixeldrift::RC_CAL_MAX;
@@ -1146,26 +1215,44 @@ long SerialRC_remap(uint8_t channel, long pulse, long outMin, long outMax){
     return ::map(pulse, pulseMin[channel], pulseMax[channel], outMin, outMax);
 };
 
-uint16_t SerialRC_getChannelState(uint8_t channel, uint8_t positions){
-    return switchPosition(SerialRC_getPulse(channel), pulseMin[channel], pulseMax[channel], positions);
+uint16_t SerialRC_getChannelState(uint8_t channel, uint8_t positions, uint16_t last){
+    return switchPosition(SerialRC_getPulse(channel), pulseMin[channel], pulseMax[channel], positions, last);
 }
 
-// Throttle and steering neutral for a serial receiver (SBUS / Sanwa), learned from the first good
+// Throttle and steering neutral for a serial receiver (SBUS / Sanwa / iBUS), learned from the first good
 // frames like a PWM receiver's (see PwmChannel), so a transmitter whose sticks don't rest exactly
 // half way between the calibrated ends (trim, sub-trim, a 7:3 throttle split) still rests at 0.
-// A reading outside the middle half of the channel's range (a stick held at power-up) isn't
-// trusted: the middle of the range is used at power-up, and the old neutral is kept on a
-// re-measure. It is measured again whenever the RC page saves new ranges (see
+// A reading isn't trusted if it's outside the middle half of the channel's range (a stick held at
+// power-up) or if it moved while it was measured (a thumb on the stick, not a stick at rest). An
+// untrusted reading at power-up falls back to the centre saved from an earlier run (see
+// boot_info.h), or the middle of the range if there isn't one; on a re-measure the old neutral stays.
+// A trusted one is saved. It is measured again whenever the RC page saves new ranges (see
 // SerialRC_checkRangesChanged()), so a new range and its centre always go together without a reboot.
-const uint8_t SERIAL_LEARN_FRAMES = 40;   // about 0.3 s of SBUS frames
+// After a restart the car didn't ask for (a brownout, crash or watchdog, usually mid-drive with a
+// thumb on the throttle) it isn't measured at all: the saved centre is used straight away
+// (SerialRC_startNeutral()).
+const uint8_t SERIAL_LEARN_FRAMES = 40;   // about 0.3 s of SBUS or iBUS frames
 struct SerialNeutral {
     uint16_t value     = 0;       // in receiver units, as the receiver sends it; 0 until learned
     uint8_t  learnLeft = SERIAL_LEARN_FRAMES;
     uint32_t learnSum  = 0;
+    uint16_t learnMin  = UINT16_MAX;   // the lowest and highest reading while it's measured
+    uint16_t learnMax  = 0;
     bool     remeasure = false;   // this round was asked for after power-up (keeps the old neutral if untrusted)
+    bool     kept      = false;   // taken from the saved centre after an unexpected restart
+    bool     fromSaved = false;   // taken from the saved centre at power-up (rc.learnCentre off)
 };
 static_assert(STEERING < 2 && THROTTLE < 2, "serialNeutral is indexed by channel");
 SerialNeutral serialNeutral[2];   // [STEERING], [THROTTLE]
+
+// True within 100 us of a centred stick, as the receiver type sends it: 992 for SBUS (1.6 counts per
+// us), 1500 us for the others. The same window as a PWM receiver's (PWM_NEUTRAL_MAX_OFF). A reading
+// here is trusted even outside the middle half of the range, because a range can be lopsided: with
+// the brake end point turned down to 30 %, a centred throttle is only 23 % of the way up it.
+bool SerialRC_nearStickCentre(int pulse){
+    const bool sbus = rcProtocol == pixeldrift::RC_PROTO_SBUS;
+    return abs(pulse - (sbus ? 992 : 1500)) <= (sbus ? 160 : 100);
+}
 
 // The neutral in use for CH1 or CH2: the learned one, or the middle of the calibrated range
 // until one is learned (or if a new range no longer has it inside)
@@ -1179,25 +1266,100 @@ bool SerialRC_learning(){
     return serialNeutral[STEERING].learnLeft > 0 || serialNeutral[THROTTLE].learnLeft > 0;
 }
 
+// How far a reading may wander while neutral is measured and still count as a stick at rest:
+// 1/64 of the range (25 SBUS counts, about 3 % of a stick's travel each way). A sprung stick at rest
+// moves a count or two.
+uint16_t SerialRC_steadySpread(uint8_t ch){
+    const uint16_t s = SerialRC_getRange(ch) / 64;
+    return s < 6 ? 6 : s;
+}
+
+// The centre saved for this receiver type from an earlier run, if there is one inside the range
+bool SerialRC_savedNeutral(uint8_t ch, uint16_t& value){
+    uint16_t v = 0;
+    if (!pixeldrift::neutralLoad(rcProtocol, ch == THROTTLE ? 1 : 0, v)) return false;
+    if (v <= pulseMin[ch] || v >= pulseMax[ch]) return false;
+    value = v;
+    return true;
+}
+
 // Takes in the latest good frame's steering and throttle while their neutral is being measured
 void SerialRC_learnNeutral(){
     for (uint8_t ch : {STEERING, THROTTLE}){
         SerialNeutral& n = serialNeutral[ch];
         if (n.learnLeft == 0) continue;
         n.learnSum += rcRaw[ch];
+        if (rcRaw[ch] < n.learnMin) n.learnMin = rcRaw[ch];
+        if (rcRaw[ch] > n.learnMax) n.learnMax = rcRaw[ch];
         if (--n.learnLeft > 0) continue;
         const int avg = n.learnSum / SERIAL_LEARN_FRAMES;
         const int mid = SerialRC_getRangeCenter(ch);
-        const bool trusted = abs(avg - mid) <= SerialRC_getRange(ch) / 4;   // the middle half of the range
-        // Untrusted at power-up: the middle of the range. Untrusted on a re-measure: keep what we had.
-        if (trusted) n.value = avg;
-        else if (!n.remeasure) n.value = 0;
-        Terminal.printf("%s %s neutral %u%s\n", pixeldrift::rcProtocolName(rcProtocol),
-                        ch == THROTTLE ? "throttle" : "steering", SerialRC_neutral(ch), trusted ? "" :
-                        n.remeasure ? " (stick held off centre, kept the old neutral)"
-                                    : " (held off centre at power-up, using the middle of the range)");
+        const bool centred = abs(avg - mid) <= SerialRC_getRange(ch) / 4 ||   // the middle half of the range
+                             SerialRC_nearStickCentre(avg);
+        const bool steady = n.learnMax - n.learnMin <= SerialRC_steadySpread(ch);
+        const char* why = "";
+        uint16_t saved = 0;
+        if (centred && steady){
+            n.value = avg;
+            pixeldrift::neutralSave(rcProtocol, ch == THROTTLE ? 1 : 0, n.value);
+        }
+        else if (n.remeasure){
+            why = " (stick off centre or moving, kept the old neutral)";
+        }
+        else if (SerialRC_savedNeutral(ch, saved)){
+            n.value = saved;
+            why = " (stick off centre or moving at power-up, using the saved centre)";
+        }
+        else{
+            n.value = 0;
+            why = " (stick off centre or moving at power-up, using the middle of the range)";
+        }
+        n.kept = false;
+        n.fromSaved = false;
+        Terminal.printf("%s %s neutral %u%s (read %d, spread %u)\n", pixeldrift::rcProtocolName(rcProtocol),
+                        ch == THROTTLE ? "throttle" : "steering", unsigned(SerialRC_neutral(ch)), why, avg,
+                        unsigned(n.learnMax - n.learnMin));
         n.remeasure = false;
     }
+}
+
+// Picks how throttle and steering neutral start. Call in setup() after SerialRC_init().
+//  - After a restart the car didn't ask for: the saved centre straight away, instead of measuring it
+//    from frames that may come with a thumb on the throttle.
+//  - With "Learn the centre at power-up" off (config.json rc.learnCentre): the saved centre, or the
+//    middle of the range if none is saved. Nothing is measured.
+//  - Otherwise (and for a channel with nothing saved after a restart) it is measured as usual.
+void SerialRC_startNeutral(){
+    const bool restarted = pixeldrift::bootWasUnexpected();
+    const bool learn = pixeldrift::config.rc.learnCentre;
+    if (!restarted && learn) return;
+    for (uint8_t ch : {STEERING, THROTTLE}){
+        SerialNeutral& n = serialNeutral[ch];
+        uint16_t saved = 0;
+        const char* name = ch == THROTTLE ? "throttle" : "steering";
+        if (SerialRC_savedNeutral(ch, saved)){
+            n.value = saved;
+            n.learnLeft = 0;
+            n.kept = restarted;
+            n.fromSaved = !restarted;
+            Terminal.printf("%s %s neutral %u, %s\n", pixeldrift::rcProtocolName(rcProtocol), name, unsigned(saved),
+                            restarted ? "kept from before the restart" : "the saved centre (learning at power-up is off)");
+        }
+        else if (!learn){
+            n.value = 0;
+            n.learnLeft = 0;
+            Terminal.printf("%s %s neutral %u, the middle of the range (learning at power-up is off, none saved)\n",
+                            pixeldrift::rcProtocolName(rcProtocol), name, unsigned(SerialRC_neutral(ch)));
+        }
+    }
+}
+
+bool SerialRC_neutralKept(){
+    return serialNeutral[STEERING].kept || serialNeutral[THROTTLE].kept;
+}
+
+bool SerialRC_neutralFromSaved(){
+    return serialNeutral[STEERING].fromSaved || serialNeutral[THROTTLE].fromSaved;
 }
 
 // -100..100 % for CH1 (steering) or CH2 (throttle), measured from the learned neutral to the
@@ -1225,6 +1387,8 @@ void SerialRC_remeasureNeutral(){
     for (uint8_t ch : {STEERING, THROTTLE}){
         SerialNeutral& n = serialNeutral[ch];
         n.learnSum  = 0;
+        n.learnMin  = UINT16_MAX;
+        n.learnMax  = 0;
         n.learnLeft = SERIAL_LEARN_FRAMES;
         n.remeasure = true;
     }
@@ -1234,6 +1398,7 @@ void SerialRC_remeasureNeutral(){
 // Re-measures neutral if config.json's serial ranges (rc.cal) differ from the last ones seen.
 // Call after the page changes settings.
 void SerialRC_checkRangesChanged(){
+    if (pixeldrift::config.rc.protocol != rcProtocol) return;   // for the next receiver type, after a reboot
     static uint16_t lastLow[pixeldrift::MAX_RC_CHANNELS], lastHigh[pixeldrift::MAX_RC_CHANNELS];
     static bool have = false;
     bool changed = false;
@@ -1255,8 +1420,10 @@ CarStates carStatePrev[pixeldrift::MAX_RC_CHANNELS];
 #include <driver/gpio.h>
 
 // Applies each channel's calibration (low / high reading) from config.json.
-// Safe to call again after the calibration changes.
+// Safe to call again after the calibration changes. Once the page picks another receiver type the
+// ranges are for that one, so the receiver still in use until the reboot keeps the ones it has.
 void SerialRC_SetChannelLimts(){
+    if (pixeldrift::config.rc.protocol != rcProtocol) return;
     for (uint8_t ch = 0; ch < pixeldrift::MAX_RC_CHANNELS; ch++){
         SerialRC_setRange(ch, pixeldrift::config.rc.low[ch], pixeldrift::config.rc.high[ch]);
     }
@@ -1271,6 +1438,7 @@ struct AuxFunctionStates {
     CarStates highBeam        = OFF;
     bool      underglowFitted = false;
     uint8_t   underglow       = pixeldrift::UGFX_OFF;   // the effect the switch position picks
+    uint8_t   underglowAux    = 0;                      // which aux channel (0 = AUX1) is the underglow switch
     bool      hueFitted       = false;
     uint8_t   hue             = 0;
     bool      spectatorFitted = false;
@@ -1294,6 +1462,9 @@ static_assert(NUM_PWM_INPUTS == pixeldrift::RC_PWM_INPUTS, "rc.pwmCal has one pa
 const uint16_t PWM_NEUTRAL_US      = 1500;
 const uint16_t PWM_NEUTRAL_MAX_OFF = 100;
 const uint8_t  PWM_LEARN_PULSES    = 25;    // about half a second at 50 Hz
+// How far the filtered pulse may wander while neutral is measured and still count as a stick at rest.
+// A stick at rest reads within a few us after the median filter; a thumb holding a throttle doesn't.
+const uint16_t PWM_STEADY_SPREAD_US = 20;
 
 struct PwmChannel {
     uint32_t lastCount = 0;
@@ -1304,8 +1475,12 @@ struct PwmChannel {
     uint16_t neutralUs = PWM_NEUTRAL_US;
     uint8_t  learnLeft = PWM_LEARN_PULSES;
     uint32_t learnSum  = 0;
+    uint16_t learnMin  = UINT16_MAX;   // the lowest and highest pulse while neutral is measured
+    uint16_t learnMax  = 0;
     uint32_t lastMs    = 0;     // when the last pulse came in
     bool     remeasure = false;   // this round was asked for after power-up (keeps the old neutral if untrusted)
+    bool     kept      = false;   // taken from the saved centre after an unexpected restart
+    bool     fromSaved = false;   // taken from the saved centre at power-up (rc.learnCentre off)
 };
 PwmChannel pwmCh[NUM_PWM_INPUTS];
 gti::PwmRx Pwm_rx;
@@ -1342,6 +1517,16 @@ static uint16_t median3(uint16_t a, uint16_t b, uint16_t c){
     return a > b ? a : b;
 }
 
+// The throttle (PWM_THROTTLE) or steering (PWM_STEERING) centre saved from an earlier run (see
+// boot_info.h), if there is one close enough to 1500 us to be trusted
+bool PwmRC_savedNeutral(uint8_t i, uint16_t& value){
+    uint16_t v = 0;
+    if (!pixeldrift::neutralLoad(rcProtocol, i == PWM_THROTTLE ? 1 : 0, v)) return false;
+    if (abs((int)v - (int)PWM_NEUTRAL_US) > PWM_NEUTRAL_MAX_OFF) return false;
+    value = v;
+    return true;
+}
+
 // Takes in a new pulse on input i, if one has come since the last call. Returns whether one did.
 bool PwmRC_update(uint8_t i){
     const uint8_t wire = pwmWireOf(i);
@@ -1362,22 +1547,68 @@ bool PwmRC_update(uint8_t i){
     c.us = median3(c.hist[0], c.hist[1], c.hist[2]);
     if (c.learnLeft > 0){
         c.learnSum += c.us;
+        if (c.us < c.learnMin) c.learnMin = c.us;
+        if (c.us > c.learnMax) c.learnMax = c.us;
         if (--c.learnLeft == 0){
             const uint16_t avg = c.learnSum / PWM_LEARN_PULSES;
-            const bool trusted = abs((int)avg - (int)PWM_NEUTRAL_US) <= PWM_NEUTRAL_MAX_OFF;
-            // Untrusted at power-up: 1500. Untrusted on a later re-measure: keep what we had.
-            if (trusted) c.neutralUs = avg;
-            else if (!c.remeasure) c.neutralUs = PWM_NEUTRAL_US;
-            if (i == PWM_THROTTLE || i == PWM_STEERING){
-                Terminal.printf("PWM %s neutral %u us%s\n", i == PWM_THROTTLE ? "throttle" : "steering",
-                                c.neutralUs, trusted ? "" :
-                                c.remeasure ? " (stick held off centre, kept the old neutral)"
-                                            : " (held off centre at power-up, using 1500)");
+            const bool centred = abs((int)avg - (int)PWM_NEUTRAL_US) <= PWM_NEUTRAL_MAX_OFF;
+            const bool steady = c.learnMax - c.learnMin <= PWM_STEADY_SPREAD_US;
+            const bool stick = i == PWM_THROTTLE || i == PWM_STEERING;
+            const char* why = "";
+            uint16_t saved = 0;
+            // Untrusted at power-up: the saved centre, or 1500. Untrusted on a later re-measure: keep what we had.
+            if (centred && steady){
+                c.neutralUs = avg;
+                if (stick) pixeldrift::neutralSave(rcProtocol, i == PWM_THROTTLE ? 1 : 0, avg);
+            }
+            else if (c.remeasure){
+                why = " (stick off centre or moving, kept the old neutral)";
+            }
+            else if (stick && PwmRC_savedNeutral(i, saved)){
+                c.neutralUs = saved;
+                why = " (stick off centre or moving at power-up, using the saved centre)";
+            }
+            else{
+                c.neutralUs = PWM_NEUTRAL_US;
+                why = " (stick off centre or moving at power-up, using 1500)";
+            }
+            c.kept = false;
+            c.fromSaved = false;
+            if (stick){
+                Terminal.printf("PWM %s neutral %u us%s (read %u, spread %u)\n", i == PWM_THROTTLE ? "throttle" : "steering",
+                                unsigned(c.neutralUs), why, unsigned(avg), unsigned(c.learnMax - c.learnMin));
             }
             c.remeasure = false;
         }
     }
     return true;
+}
+
+// Picks how throttle and steering neutral start, as SerialRC_startNeutral() does for a serial
+// receiver: the saved centre after an unexpected restart, the saved centre (or 1500 us) with learning
+// at power-up off, otherwise measured. Call in setup() after PwmRC_init().
+void PwmRC_startNeutral(){
+    const bool restarted = pixeldrift::bootWasUnexpected();
+    const bool learn = pixeldrift::config.rc.learnCentre;
+    if (!restarted && learn) return;
+    for (uint8_t i : {PWM_THROTTLE, PWM_STEERING}){
+        PwmChannel& c = pwmCh[i];
+        uint16_t saved = 0;
+        const char* name = i == PWM_THROTTLE ? "throttle" : "steering";
+        if (PwmRC_savedNeutral(i, saved)){
+            c.neutralUs = saved;
+            c.learnLeft = 0;
+            c.kept = restarted;
+            c.fromSaved = !restarted;
+            Terminal.printf("PWM %s neutral %u us, %s\n", name, unsigned(saved),
+                            restarted ? "kept from before the restart" : "the saved centre (learning at power-up is off)");
+        }
+        else if (!learn){
+            c.neutralUs = PWM_NEUTRAL_US;
+            c.learnLeft = 0;
+            Terminal.printf("PWM %s neutral %u us (learning at power-up is off, none saved)\n", name, unsigned(PWM_NEUTRAL_US));
+        }
+    }
 }
 
 // -100..100 % from a pulse, measured from the learned neutral to the input's calibrated
@@ -1418,7 +1649,7 @@ uint16_t PwmRC_auxValue(uint8_t k){
     if (aux.function == pixeldrift::AUX_FN_UNDERGLOW_HUE){
         return hi > lo ? (uint32_t)(us - lo) * 255 / (hi - lo) : 0;   // a knob: 0..255
     }
-    return switchPosition(us, lo, hi, aux.positions);
+    return switchPosition(us, lo, hi, aux.positions, auxVal[k]);
 }
 
 // Measures throttle and steering neutral again from the next PWM_LEARN_PULSES pulses (about half
@@ -1429,6 +1660,8 @@ void PwmRC_remeasureNeutral(){
     for (uint8_t i : {PWM_THROTTLE, PWM_STEERING}){
         PwmChannel& c = pwmCh[i];
         c.learnSum  = 0;
+        c.learnMin  = UINT16_MAX;
+        c.learnMax  = 0;
         c.learnLeft = PWM_LEARN_PULSES;
         c.remeasure = true;
     }
@@ -1535,7 +1768,8 @@ uint8_t throttleTriggerCtr = 0;
 
 // Throttle and brake count from 5 %, and only stop counting back under 3 %, so a reading near
 // the edge can't flick between idle and driving (which restarts the hazard timer and confuses
-// the brake / reverse sequence). Turbo works the same way, 2 % under its trigger.
+// the brake / reverse sequence). Turbo works the same way, 2 % under its trigger, and is always
+// driving forward too, so a trigger of 1 or 2 % can't leave turbo on at rest.
 const int THROTTLE_ON_PCT  = 5;
 const int THROTTLE_OFF_PCT = 3;
 const int TURBO_OFF_GAP    = 2;
@@ -1547,7 +1781,7 @@ void updateThrottleState(){
     const int  turboOn    = pixeldrift::config.timings.turboTrigger;
     const bool back    = throttlePercent <= -THROTTLE_ON_PCT || (wasBack && throttlePercent <= -THROTTLE_OFF_PCT);
     const bool forward = throttlePercent >= THROTTLE_ON_PCT  || (wasForward && throttlePercent >= THROTTLE_OFF_PCT);
-    const bool turbo   = throttlePercent >= turboOn || (prev == TURBO && throttlePercent >= turboOn - TURBO_OFF_GAP);
+    const bool turbo   = forward && (throttlePercent >= turboOn || (prev == TURBO && throttlePercent >= turboOn - TURBO_OFF_GAP));
 
     if (back){
         if(throttleTriggerCtr == 0){
@@ -1628,10 +1862,12 @@ bool hazardsActive = false;
 // are switched on in config.json. A lost receiver signal counts as idle, like any stopped car.
 void updateHazardState(){
     const uint32_t now = millis();
-    if (!pixeldrift::config.features.hazards || !mainLightsOn() || carState[THROTTLE] != IDLING){
+    const bool idle = pixeldrift::config.features.hazards && mainLightsOn() && carState[THROTTLE] == IDLING;
+    if (!idle){
         hazardIdleStartMs = now;
     }
-    const bool idleTimedOut = (now - hazardIdleStartMs) >= pixeldrift::config.timings.hazardIdleMs;
+    // Checking idle too means a time of 0 starts them as soon as the car stops, not while it's driving
+    const bool idleTimedOut = idle && (now - hazardIdleStartMs) >= pixeldrift::config.timings.hazardIdleMs;
     if (idleTimedOut != hazardsActive){
         hazardsActive = idleTimedOut;
         hazardStartMs = now;
@@ -1674,6 +1910,7 @@ void updateAuxState(){
                 if (!auxFn.underglowFitted){
                     auxFn.underglowFitted = true;
                     auxFn.underglow = fx;
+                    auxFn.underglowAux = i;
                 }
                 break;
             }
@@ -1771,19 +2008,21 @@ void updateSerialRcValues(){
                 steeringAngle = 0;
                 throttlePercent = 0;
             }
-            else{
-                // From the learned neutral to the calibrated ends, -100..100 %
+            else if (goodFrame){
+                // From the learned neutral to the calibrated ends, -100..100 %. Only from good frames:
+                // a failsafe or lost frame can hold the receiver's failsafe positions, so until the
+                // signal counts as lost (RC_LOST_MS) the car carries on with the last real sticks.
                 steeringAngle = applyDeadband(SerialRC_neutralPercent(STEERING), pixeldrift::config.rc.steeringDeadband) * 0.9f;
                 throttlePercent = lroundf(applyDeadband(SerialRC_neutralPercent(THROTTLE),
                                                         pixeldrift::config.rc.throttleDeadband));
             }
-            if (!rcSignalLost){
+            if (goodFrame && !rcSignalLost){
                 for (uint8_t i = 0; i < rcNumAux(); i++){
                     const pixeldrift::AuxChannel& aux = pixeldrift::config.rc.aux[i];
                     const uint8_t ch = RC_FIRST_AUX_CH + i;
                     auxVal[i] = (aux.function == pixeldrift::AUX_FN_UNDERGLOW_HUE)
                               ? SerialRC_map(ch, 0, 255)                     // a knob: 0..255
-                              : SerialRC_getChannelState(ch, aux.positions); // a switch: its position
+                              : SerialRC_getChannelState(ch, aux.positions, auxVal[i]); // a switch: its position
                 }
             }
         #endif
@@ -1820,7 +2059,8 @@ void updateSerialRcValues(){
 
 // Two-wire boards: when the RC page moves the second wire between steering and Aux 1, both start
 // afresh, so the one it left reads as unplugged (steering straight, Aux 1 not a switch) and the one
-// it joined learns its neutral again from its first pulses, as at power-up.
+// it joined learns its neutral again from its first pulses, as at power-up. With learning at power-up
+// off (rc.learnCentre), steering takes the saved centre, or 1500 us, instead.
 void PwmRC_checkWire2Changed(){
     #if defined (PWM_TWO_WIRES)
         static uint8_t last = pixeldrift::config.rc.pwmWire2;
@@ -1830,6 +2070,13 @@ void PwmRC_checkWire2Changed(){
         pwmCh[PWM_AUX1]     = PwmChannel();
         // Skip pulses already counted on the wire, so the first one read is a new one
         pwmCh[last == pixeldrift::PWM_WIRE2_AUX1 ? PWM_AUX1 : PWM_STEERING].lastCount = Pwm_rx.data(1).count;
+        if (!pixeldrift::config.rc.learnCentre){
+            PwmChannel& c = pwmCh[PWM_STEERING];
+            uint16_t saved = 0;
+            c.fromSaved = PwmRC_savedNeutral(PWM_STEERING, saved);
+            c.neutralUs = c.fromSaved ? saved : PWM_NEUTRAL_US;
+            c.learnLeft = 0;
+        }
         pwmAuxLive[0] = false;
         steeringAngle = 0;
         Terminal.printf("PWM second wire (%s) is now %s\n", RC_INPUT_PIN_LABELS[1],
@@ -1843,13 +2090,19 @@ void updatePwmRcValues(){
     const bool newSteering = PwmRC_update(PWM_STEERING);
     for (uint8_t i = PWM_AUX1; i <= PWM_AUX2; i++) PwmRC_update(i);
     updateRcSignal(newThrottle);  // the signal is the throttle: a new throttle pulse since the last read
-    if (!rcSignalLost){
+    static uint32_t lostMs = 0;   // when the signal was last lost
+    if (rcSignalLost){
+        lostMs = millis();
+    }
+    else{
         // Aux 1 / Aux 2 (CH3 / CH4): a wire counts while its pulses keep coming, as the throttle's do.
-        // While the signal is lost they keep their last positions, as a serial receiver's switches do.
+        // While the signal is lost they keep their last positions, as a serial receiver's switches do, and
+        // when it comes back they keep them until their own first pulse, which comes after the throttle's.
         const uint32_t now = millis();
         for (uint8_t k = 0; k < pixeldrift::RC_PWM_AUX; k++){
             const PwmChannel& c = pwmCh[PWM_AUX1 + k];
-            pwmAuxLive[k] = c.seen && (now - c.lastMs) < RC_LOST_MS;
+            const bool waiting = pwmAuxLive[k] && (now - lostMs) < RC_LOST_MS;
+            pwmAuxLive[k] = c.seen && (waiting || (now - c.lastMs) < RC_LOST_MS);
             if (pwmAuxLive[k]) auxVal[k] = PwmRC_auxValue(k);
         }
     }
@@ -1862,6 +2115,9 @@ void updatePwmRcValues(){
     if (newSteering && !PwmRC_learning(PWM_STEERING)){
         // Only from a real pulse, so a car with no steering lead reads straight
         steeringAngle = applyDeadband(PwmRC_percent(PWM_STEERING), pixeldrift::config.rc.steeringDeadband) * 0.9f;  // -90..90
+    }
+    else if (millis() - pwmCh[PWM_STEERING].lastMs >= RC_LOST_MS){
+        steeringAngle = 0;   // the steering lead came off (the throttle still works): straight, not stuck in a turn
     }
     if (newThrottle){
         throttlePercent = lroundf(applyDeadband(PwmRC_percent(PWM_THROTTLE), pixeldrift::config.rc.throttleDeadband));
@@ -1921,6 +2177,25 @@ void serviceSteeringSignalLamps(){
 uint8_t ugLevel = UG_BRIGHTNESS;
 // The effect the underglow showed last, for the settings page
 uint8_t ugFxNow = pixeldrift::UGFX_OFF;
+// What picked that effect, for the settings page ("underglowBy" in /api/status), so it can say why the
+// underglow is doing what it does: an aux switch, the "without a switch" setting, or something else.
+enum UgSource : uint8_t {
+    UG_BY_LIGHTS_OFF,   // the main lights are off, so the underglow is dark
+    UG_BY_FEATURE_OFF,  // the underglow is switched off in Setup > Features
+    UG_BY_SWITCH,       // an aux channel set to Underglow mode (auxFn.underglowAux), at its position's effect
+    UG_BY_NO_SWITCH,    // no channel is an underglow switch: config.json's underglow.noSwitch
+    UG_BY_PREVIEW       // the settings page's "Show this effect on the car"
+};
+uint8_t ugSourceNow = UG_BY_LIGHTS_OFF;
+const char* ugSourceName(uint8_t by){
+    switch (by){
+        case UG_BY_FEATURE_OFF: return "featureOff";
+        case UG_BY_SWITCH:      return "switch";
+        case UG_BY_NO_SWITCH:   return "noSwitch";
+        case UG_BY_PREVIEW:     return "preview";
+        default:                return "lightsOff";
+    }
+}
 
 // The underglow is split into two equal sides, each starting at the front
 inline uint16_t ugLedsPerSide(){
@@ -2041,48 +2316,40 @@ void ugCycle(){
 
 // The Steering dimmer: steer right to brighten the underglow, left to dim it. It blinks while held at
 // the brightness limit. The new brightness is saved in config.json once the steering is let go.
+// Past 15 degrees it moves 1 every UG_DIMMER_STEP_MS, past 30 degrees 5.
+const uint32_t UG_DIMMER_STEP_MS = 33;
+
 void ugDimmer(){
     const int16_t limit = pixeldrift::config.underglowMaxBrightness;
-    static int16_t val = ugLevel;
-    static uint16_t dimcount = 0;
-    const uint16_t dimcountlim = 10;
+    static uint32_t lastStepMs = 0;
     static bool limitreached = false;
     static bool limitblink = false;
-    if (val != ugLevel && dimcount == 0){
-        val = ugLevel;   // changed on the page since the dimmer last ran
-    }
+    const uint32_t now = millis();
 
-    if (steeringAngle > 15){
-        dimcount++;
-        if( (val < limit) && (dimcount > dimcountlim) ){
-            val+=1;
-            if (steeringAngle > 30){ val+=4; }
-            if ( val > limit ) { val = limit; }
-            ugLevel = val;
-            dimcount = 0;
-        }
-        if( (val >= limit) && (dimcount > dimcountlim) ){
-            limitreached = true;
-        }
-    }
-    else if (steeringAngle < -15){
-        dimcount++;
-        if( ( val > 0 ) && (dimcount > dimcountlim) ){
-            val-=1;
-            if (steeringAngle < -30){ val-=4; }
-            if ( val < 0 ) { val = 0; }
-            ugLevel = val;
-            dimcount = 0;
-        }
-    }
-    else
-    
-    {
+    if (ugKnobSetsBrightness()){
+        // The underglow knob sets the brightness, so the steering leaves it (and the saved one) alone
         limitreached = false;
-        dimcount = 0;
+        fill_solid(ugleds, ugLedCount, ugKnobColour(ugBrightness()));
+        return;
+    }
+    if (steeringAngle >= -15 && steeringAngle <= 15){
+        limitreached = false;
+        lastStepMs = now;
         if (ugLevel != pixeldrift::config.underglow.brightness){
             pixeldrift::webSetUnderglowBrightness(ugLevel);
             Terminal.printf("Underglow brightness %u saved\n", ugLevel);
+        }
+    }
+    else if (now - lastStepMs >= UG_DIMMER_STEP_MS){
+        lastStepMs = now;
+        const int16_t shown = min<int16_t>(ugLevel, limit);   // so dimming starts from what's showing
+        const int16_t step = (steeringAngle > 30 || steeringAngle < -30) ? 5 : 1;
+        limitreached = steeringAngle > 0 && shown >= limit;
+        if (steeringAngle < 0){
+            ugLevel = max<int16_t>(shown - step, 0);
+        }
+        else if (!limitreached){
+            ugLevel = min<int16_t>(shown + step, limit);
         }
     }
 
@@ -2157,6 +2424,9 @@ void applyHeadlightFade(){
         }
         CHSV color = getLampColor(carLamp(i), LAMP_RUNNING);
         const uint8_t runningVal = color.val;
+        if (runningVal == 0){
+            continue;  // Running is off (a lamp only used for high beams), so there's nothing to fade: it would light up white
+        }
         switch (headlightFade){
             case HEADLIGHTS_FADE_UP:
                 color.val = fadeVal;
@@ -2256,12 +2526,30 @@ void serviceHighBeams(uint8_t state){
 }
 
 uint16_t turboCounter = 0;
+// The flame moves on one step (a new random colour, turboCounter + 1) this often, so it looks the same
+// however long the LED strips are: a loop takes well under 1 ms with short ones
+const uint32_t TURBO_STEP_MS = 3;
 
+// The turbo flame: flickers around the Exhaust colour's hue, with its saturation. Its brightness follows
+// the throttle, not the Exhaust colour, but an Exhaust colour with no brightness means no flame.
 void serviceTurboMode(){
+    const CHSV exhaustColor = cfgColour(pixeldrift::COL_EXHAUST);
+    if (exhaustColor.val == 0){
+        setLampsToColor(EXHAUST, offColor);
+        return;
+    }
+    static CHSV flame = offColor;
+    static uint32_t lastStepMs = 0;
+    const uint32_t now = millis();
+    const uint32_t sinceStepMs = now - lastStepMs;
+    if (sinceStepMs < TURBO_STEP_MS){
+        setLampsToColor(EXHAUST, flame);
+        return;
+    }
+    lastStepMs = sinceStepMs < 2 * TURBO_STEP_MS ? lastStepMs + TURBO_STEP_MS : now;
 
     uint16_t randomFlash = 10000;
     static uint16_t randomblue = 500;
-    const CHSV exhaustColor = cfgColour(pixeldrift::COL_EXHAUST);
     uint16_t randomValue = random(0, throttlePercent * exhaustColor.val);
     uint8_t RandomValMap = map(randomValue, 0 , 100 * exhaustColor.val, 20, 255);
     int exhaustHue;
@@ -2281,7 +2569,7 @@ void serviceTurboMode(){
         exhaustHue = random(130, 155);
     }
     else{
-        exhaustHue = random(0, 35);
+        exhaustHue = exhaustColor.hue - 20 + random(0, 35);   // 0..34 at the default Exhaust hue, 20
     } 
     
     if (turboCounter > randomFlash ){
@@ -2292,9 +2580,9 @@ void serviceTurboMode(){
     int exhaustSat = exhaustColor.sat;
     uint8_t exhaustSatMap = exhaustSat;  
 
-    CHSV tempColor = CHSV(exhaustHue, exhaustSatMap, RandomValMap);
+    flame = CHSV(exhaustHue, exhaustSatMap, RandomValMap);
 
-    setLampsToColor(EXHAUST, tempColor);
+    setLampsToColor(EXHAUST, flame);
     turboCounter++;
     #if defined(DEBUG_PRINT)
         Terminal.print("H:");
@@ -2409,6 +2697,19 @@ void serviceSpectatorLights(bool lightsOn){
     fill_solid(specleds, lit, colour);
 }
 
+// With the lights off: true while a car lamp should still show, so the LED power has to stay on. That's a
+// turn signal (its dark half too, so the power doesn't switch with every flash) or a Dark colour that isn't off.
+bool darkLampShowing(){
+    for (uint16_t i = 0; i < carLedCount; i++){
+        const uint8_t kind = carLamp(i).kind;
+        if (carleds[i] || (kind == TURN_LEFT && carState[STEERING] == TURNING_LEFT) ||
+            (kind == TURN_RIGHT && carState[STEERING] == TURNING_RIGHT)){
+            return true;
+        }
+    }
+    return false;
+}
+
 void serviceSignalLamps(){
     if (mainLightsOn()){
         LEDpwr(ON);
@@ -2419,18 +2720,20 @@ void serviceSignalLamps(){
             serviceHighBeams(auxFn.highBeam);
         }
         if (pixeldrift::config.features.neons){
-            // No underglow switch (or a PWM receiver): config.json's underglow.noSwitch whenever the lights are on
+            // No channel set to Underglow mode (for example a Sanwa receiver, whose only aux channel is
+            // CH4, or a PWM receiver without its aux wires): config.json's underglow.noSwitch whenever
+            // the lights are on
+            ugSourceNow = auxFn.underglowFitted ? UG_BY_SWITCH : UG_BY_NO_SWITCH;
             serviceUnderglow(auxFn.underglowFitted ? auxFn.underglow : pixeldrift::config.underglow.noSwitch);
         }
         else{
+            ugSourceNow = UG_BY_FEATURE_OFF;
             serviceUnderglow(pixeldrift::UGFX_OFF);  // switched off in config.json
         }
     }
     else{
+        ugSourceNow = UG_BY_LIGHTS_OFF;
         initDarkMode();
-        if (readyforpwroff) {
-            LEDpwr(OFF);
-        }
     }
     // Dark whenever the main lights are off, or the spectator switch (if one is mapped) is off
     serviceSpectatorLights(mainLightsOn() && (!auxFn.spectatorFitted || auxFn.spectator == ON));
@@ -2438,6 +2741,9 @@ void serviceSignalLamps(){
     // While the hazards flash the turn signals, they win over the steering.
     if (!hazardsOnTurnSignals()){
         serviceSteeringSignalLamps();
+    }
+    if (readyforpwroff) {   // the lights are off and have faded out
+        LEDpwr(darkLampShowing() ? ON : OFF);
     }
 };
 
@@ -2603,6 +2909,7 @@ void pixeldrift::configBuildDefaults(pixeldrift::Config& cfg){
     cfg.rc.channels = NUM_RC_CHANNELS;
     cfg.rc.throttleDeadband = throttleDeadband;
     cfg.rc.steeringDeadband = steeringDeadband;
+    cfg.rc.learnCentre = learnCentreAtPowerUp;
     const uint16_t lows[MAX_RC_CHANNELS]  = {chan1low, chan2low, chan3low, chan4low, chan5low, chan6low, chan7low, chan8low};
     const uint16_t highs[MAX_RC_CHANNELS] = {chan1hi,  chan2hi,  chan3hi,  chan4hi,  chan5hi,  chan6hi,  chan7hi,  chan8hi};
     const bool reversed[MAX_RC_CHANNELS] = {chan1reverse, chan2reverse, chan3reverse, chan4reverse,
@@ -2696,21 +3003,24 @@ static pixeldrift::BoardPins boardLedPins(){
 // asks for. Only that one is created. Chips are grouped by timing to keep the firmware small
 // (each group adds an addLeds<> per pin):
 //   WS2812 timing: WS2812B, WS2812, WS2813, WS2815 (WLED drives all four the same way).
-//   SK6812 timing: SK6812, WS2814 (WLED groups them), SM16703 (FastLED gives it the same timing).
-//   WS2811 timing: WS2811 and APA104 (FastLED's APA104 is the WS2811 driver).
+//   SK6812 timing: SK6812, SM16703 (FastLED gives it the same timing).
+//   WS2814 timing: WS2814, whose datasheet wants a longer low after a 1 bit than the SK6812's.
+//   WS2811 timing: WS2811.
 //   WS2811 400 kHz.
-//   APA106 timing: APA106 and PL9823 (near-identical 5 mm / 8 mm LEDs).
+//   APA106 timing: APA106, PL9823 (near-identical 5 mm / 8 mm LEDs) and APA104 (the 5050 LED: its
+//     datasheet has the same timing. FastLED sends it WS2811 timing, whose 1 bit is half as long).
 // Every output is set up as RGB: applyLedColourOrder() has already put the bytes in the strip's
 // order. RGBW is switched on afterwards for the RGBW output, whatever the chip.
-enum LedTiming : uint8_t { LT_WS2812, LT_SK6812, LT_WS2811, LT_WS2811_400, LT_APA106 };
+enum LedTiming : uint8_t { LT_WS2812, LT_SK6812, LT_WS2814, LT_WS2811, LT_WS2811_400, LT_APA106 };
 
 static LedTiming ledTimingFor(uint8_t chip){
     using namespace pixeldrift;
     switch (chip){
-        case CHIP_SK6812: case CHIP_WS2814: case CHIP_SM16703:  return LT_SK6812;
-        case CHIP_WS2811: case CHIP_APA104:                     return LT_WS2811;
+        case CHIP_SK6812: case CHIP_SM16703:                    return LT_SK6812;
+        case CHIP_WS2814:                                       return LT_WS2814;
+        case CHIP_WS2811:                                       return LT_WS2811;
         case CHIP_WS2811_400:                                   return LT_WS2811_400;
-        case CHIP_APA106: case CHIP_PL9823:                     return LT_APA106;
+        case CHIP_APA104: case CHIP_APA106: case CHIP_PL9823:   return LT_APA106;
         default:                                                return LT_WS2812;  // WS2812B, WS2812, WS2813, WS2815
     }
 }
@@ -2728,7 +3038,8 @@ static CLEDController* addLedsOnPinAs(uint8_t pin, CRGB* leds, uint16_t count){
 
 static CLEDController* addLedsOnPin(uint8_t chip, uint8_t pin, CRGB* leds, uint16_t count){
     switch (ledTimingFor(chip)){
-        case LT_SK6812:     return addLedsOnPinAs<SK6812>(pin, leds, count);
+        case LT_SK6812:
+        case LT_WS2814:     return addLedsOnPinAs<SK6812>(pin, leds, count);   // FastLED's WS2814 is always RGBW
         case LT_WS2811:     return addLedsOnPinAs<WS2811>(pin, leds, count);
         case LT_WS2811_400: return addLedsOnPinAs<WS2811_400>(pin, leds, count);
         case LT_APA106:     return addLedsOnPinAs<APA106>(pin, leds, count);
@@ -2744,10 +3055,12 @@ static uint8_t ledDriverInUse = pixeldrift::NUM_LED_DRIVERS;
 
 // Chip timings in nanoseconds (FastLED's three-phase form: a 0 bit is t1 high, t2 + t3 low; a 1 bit
 // is t1 + t2 high, t3 low), the same as FastLED 3.10's TIMING_* for the classes used above.
-// The reset (low time between frames) is at least 300 us whatever the datasheet says.
+// The reset (low time between frames) is at least 300 us whatever the datasheet says. A 0 bit and a
+// 1 bit have to be the same length in RMT ticks (12.5 ns): the driver's clock sums count on it.
 struct RmtTiming { uint16_t t1, t2, t3, resetUs; };
 static RmtTiming rmtTimingFor(LedTiming timing){
     if (timing == LT_SK6812)     return {300, 600, 300, 300};    // TIMING_SK6812
+    if (timing == LT_WS2814)     return {325, 325, 625, 300};    // TIMING_WS2814, in whole 12.5 ns RMT ticks
     if (timing == LT_WS2811)     return {250, 350, 650, 300};    // TIMING_WS2811_800KHZ_LEGACY
     if (timing == LT_WS2811_400) return {500, 700, 1300, 300};   // TIMING_WS2811_400KHZ
     if (timing == LT_APA106)     return {375, 1000, 375, 300};   // TIMING_SK6822 (FastLED's APA106)
@@ -3056,9 +3369,16 @@ static StatusLedState statusLedState(){
     return STATUS_DRIVING;
 }
 
+// Orange and purple are never dimmer than this: under it their second colour rounds to nothing, and
+// orange (no receiver signal) comes out as the red that means the power limit
+constexpr uint8_t STATUS_MIXED_MIN = 28;
+
 // The state's colour at brightness `level` (flashes and the breath included)
 static CRGB statusLedColour(StatusLedState state, uint8_t level){
     const uint32_t now = millis();
+    if (state == STATUS_UPDATING || state == STATUS_NO_RECEIVER || state == STATUS_RX_FAILSAFE){
+        level = max(level, STATUS_MIXED_MIN);
+    }
     switch (state){
         case STATUS_UPDATING:     return CHSV(200, 255, (now / 100) % 2 ? level : 0);
         case STATUS_POWER_LIMIT:  return CHSV(0, 255, level);
@@ -3107,10 +3427,15 @@ static void serviceStatusLed(){
     if (!onStrip){
         return;
     }
-    // Its own brightness: FastLED's brightness (the cap) scales it down again when it's sent
-    const uint8_t cap = pixeldrift::config.maxBrightness;
-    const uint32_t want = cap == 0 ? 0 : (uint32_t(brightness) * 255 + cap - 1) / cap;
-    const CRGB colour = statusLedColour(state, want > 255 ? 255 : uint8_t(want));
+    // Its own brightness: FastLED's brightness (the cap) takes each channel x (cap + 1) / 256 when it's
+    // sent, so it's raised by that first. Not past 255, where the whole colour is scaled to fit.
+    const uint16_t capScale = uint16_t(pixeldrift::config.maxBrightness) + 1;
+    CRGB colour = statusLedColour(state, brightness);
+    const uint32_t top = max(colour.r, max(colour.g, colour.b));
+    for (uint8_t c = 0; c < 3; c++){
+        const uint32_t v = colour.raw[c];
+        colour.raw[c] = top * 256 > 255u * capScale ? v * 255 / top : (v * 256 + capScale - 1) / capScale;
+    }
     for (uint16_t i = 0; i < carLedCount && i < pixeldrift::config.lampCount; i++){
         if (carLamp(i).kind == STATUS){
             carleds[i] = colour;
@@ -3246,6 +3571,13 @@ void webStatus(JsonObject out){
     out["version"] = FIRMWARE_VERSION;  // "MAJOR.MINOR.FIX"
     out["buildDate"] = BUILD_DATE;      // "DD.MM.YYYY"
     out["boot"] = pixeldrift::otaBootId();   // changes at every boot, so the page can spot a restart
+    // Why the car started this time, and the restarts it didn't ask for (brownout, crash, watchdog)
+    // counted since the Setup page last cleared them, with the last one's reason
+    out["startedBy"] = pixeldrift::resetReasonName(pixeldrift::bootReason());
+    out["unexpectedRestarts"] = pixeldrift::unexpectedRestarts();
+    if (pixeldrift::unexpectedRestarts() > 0){
+        out["lastUnexpectedRestart"] = pixeldrift::resetReasonName(pixeldrift::lastUnexpectedReason());
+    }
     #if defined (BOARD_SEEED_XIAO_ESP32S3)
         out["board"] = "XIAO ESP32S3";
     #elif defined (BOARD_SEEED_XIAO_ESP32C3)
@@ -3359,6 +3691,8 @@ void webStatus(JsonObject out){
             neutral.add(SerialRC_neutral(STEERING));
             neutral.add(SerialRC_neutral(THROTTLE));
             rc["neutralLearning"] = SerialRC_learning();
+            rc["neutralKept"] = SerialRC_neutralKept();   // kept from before an unexpected restart
+            rc["neutralSaved"] = SerialRC_neutralFromSaved();   // the saved centre at power-up (learning off)
         }
         else{
             // Each input's filtered pulse (throttle, steering, aux 1, aux 2, as rc.pwmCal; 0 until the first),
@@ -3370,6 +3704,8 @@ void webStatus(JsonObject out){
                 if (i == PWM_THROTTLE || i == PWM_STEERING) neutral.add(pwmCh[i].neutralUs);
             }
             rc["capture"] = Pwm_rx.method();
+            rc["neutralKept"] = pwmCh[PWM_THROTTLE].kept || pwmCh[PWM_STEERING].kept;   // kept from before an unexpected restart
+            rc["neutralSaved"] = pwmCh[PWM_THROTTLE].fromSaved || pwmCh[PWM_STEERING].fromSaved;   // saved centre (learning off)
         }
 
         JsonObject car = out["car"].to<JsonObject>();
@@ -3378,6 +3714,8 @@ void webStatus(JsonObject out){
         car["lights"]   = mainLightsOn();
         car["hazards"]  = hazardsActive;
         car["underglow"] = pixeldrift::underglowFxName(ugFxNow);
+        car["underglowBy"] = ugSourceName(ugSourceNow);
+        if (auxFn.underglowFitted) car["underglowAux"] = auxFn.underglowAux;   // the underglow switch, 0 = AUX1
         // Counting down to the hazards: lights on, throttle idle and hazards switched on
         if (pixeldrift::config.features.hazards && !hazardsActive && mainLightsOn() && carState[THROTTLE] == IDLING){
             const uint32_t idleMs = millis() - hazardIdleStartMs;
@@ -3427,6 +3765,14 @@ static void onboardLedNow(CRGB c){
         delay(200);
     }
     delay(20);   // the last frames out and latched (a frame of 300 LEDs takes ~9 ms)
+    #if defined (LED_PINS_ONLY_DRIVE_LEDS)
+        // Held low through the sleep: every LED data line (the ones no output uses would float too, with
+        // the LEDs still on 5 V), the board's RGB LED and the LED power switch (off)
+        uint8_t pins[sizeof(BOARD_LED_PIN_LIST) + 2];
+        memcpy(pins, BOARD_LED_PIN_LIST, sizeof(BOARD_LED_PIN_LIST));
+        pins[sizeof(BOARD_LED_PIN_LIST)] = ONBOARD_RGB_PIN;
+        pins[sizeof(BOARD_LED_PIN_LIST) + 1] = ledPowerPin;
+    #else
     // Held low through the sleep: every LED data line, the board's RGB LED and the LED power switch (off)
     uint8_t pins[pixeldrift::NUM_LED_OUTPUTS + 2];
     for (uint8_t i = 0; i < pixeldrift::NUM_LED_OUTPUTS; i++){
@@ -3434,6 +3780,7 @@ static void onboardLedNow(CRGB c){
     }
     pins[pixeldrift::NUM_LED_OUTPUTS] = ONBOARD_RGB_PIN;
     pins[pixeldrift::NUM_LED_OUTPUTS + 1] = ledPowerPin;
+    #endif
     pixeldrift::batterySleepForever(pins, sizeof pins);
 }
 #endif
@@ -3445,6 +3792,14 @@ void setup(){
         digitalWrite(LEDPWRPIN, LOW);
     }
     
+    #if defined (LED_PINS_ONLY_DRIVE_LEDS)
+        // Every LED data line low, used or not, so no strip can pick up noise as colours while the car
+        // starts, or for good on an output with no LEDs or no pin (Unassigned)
+        for (uint8_t pin : BOARD_LED_PIN_LIST){
+            pinMode(pin, OUTPUT);
+            digitalWrite(pin, LOW);
+        }
+    #endif
     // delay(1000);
     delay(500);
 
@@ -3452,6 +3807,7 @@ void setup(){
     Terminal.println("Controller Starting...");
     Terminal.printf("Build Ver %s %s\n", FIRMWARE_VERSION, BUILD_DATE);
 
+    pixeldrift::bootInfoBegin(Terminal);   // why the chip started; counts restarts it didn't ask for
     pixeldrift::otaBegin(Terminal);   // which firmware slot is running; keeps new firmware once it has run a while
     pixeldrift::configSetBoardPins(boardLedPins());  // so config.json's LED pins can be checked
     pixeldrift::configBegin(Terminal);
@@ -3478,11 +3834,13 @@ void setup(){
     rcChannels = rcIsSerial() ? pixeldrift::config.rc.channels : NUM_PWM_WIRES;   // PWM: one per wire
     if (rcIsSerial()){
         SerialRC_init();
+        SerialRC_startNeutral();   // saved centre after a brownout or crash mid-drive, or with learning off
         SerialRC_checkRangesChanged();   // notes the ranges in use at power-up
         delay(500);
     }
     else{
         PwmRC_init();
+        PwmRC_startNeutral();   // saved centre after a brownout or crash mid-drive, or with learning off
         PwmRC_checkRangesChanged();   // notes the ranges in use at power-up
     }
     Terminal.printf("RC init complete: %s, %u channels\n", pixeldrift::rcProtocolName(rcProtocol), rcChannels);
@@ -3529,8 +3887,9 @@ void setup(){
     Terminal.println("LED init complete...");
 
     // Wi-Fi access point for the settings page: on for config.json's wifi.apWindowS seconds,
-    // and until the page's Done button if a phone joins (see web.h)
-    pixeldrift::webBegin(Terminal, webStatus);
+    // and until the page's Done button if a phone joins. Once it's off, the BOOT button turns it
+    // back on (see web.h).
+    pixeldrift::webBegin(Terminal, webStatus, BOOT_BUTTON_PIN);
 
     // No waiting for the receiver here: until its signal arrives the car counts as stopped
     // (see updateRcSignal()), and the settings page works without one.
@@ -3578,6 +3937,7 @@ void loop(){
     if (previewingUg){
         // The Lamps screen's "Show on the car": that effect on the underglow, lit even with the lights off
         LEDpwr(ON);
+        ugSourceNow = UG_BY_PREVIEW;
         serviceUnderglow(previewUgFx);
     }
     applyLedColourOrder();

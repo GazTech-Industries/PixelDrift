@@ -16,12 +16,12 @@
 # new .bin files into firmware/<board>/ on main.
 #
 # Downloads: open the run in the Actions tab and scroll to "Artifacts". Each board has a zip with
-#   firmware.bin          the app only: flash at 0x10000, or upload it on the car's update page (OTA)
+#   firmware.bin          the app only: upload it on the car's update page (OTA)
 #   firmware-factory.bin  everything in one file: flash at 0x0 (e.g. esptool or a web flasher)
 #   bootloader.bin, partitions.bin, boot_app0.bin  the separate parts, if you'd rather flash those
 #   firmware-info.json    which board and version the files are (used by the publish job)
 #
-# Receiver libraries (SBUS, Sanwa SSL, RC PWM): platformio.ini pulls them from the public
+# Receiver libraries (SBUS, Sanwa SSL, iBUS, RC PWM): platformio.ini pulls them from the public
 # GazTech-Industries repos by git URL in lib_deps, so the build needs no extra checkout or secret.
 
 name: Build firmware
@@ -328,6 +328,33 @@ jobs:
           path: ${{ runner.temp }}/firmware/
           if-no-files-found: error
           retention-days: 30
+
+  # The tests that run on a PC, without a car: every test/<area>/run.py, and the car's DNS answers.
+  # A new test/<area>/run.py is picked up by itself. All of them run even if one fails.
+  tests:
+    name: PC tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.ref }}
+
+      - name: Run the PC tests
+        run: |
+          failed=()
+          echo "::group::tools/dns_reply_test.cpp"
+          g++ -std=c++17 -Wall -Wextra -Isrc tools/dns_reply_test.cpp src/dns_reply.cpp -o "$RUNNER_TEMP/dns_reply_test" \
+            && "$RUNNER_TEMP/dns_reply_test" || failed+=(tools/dns_reply_test.cpp)
+          echo "::endgroup::"
+          for t in test/*/run.py; do
+            [ -e "$t" ] || continue
+            echo "::group::$t"
+            python3 "$t" || failed+=("$t")
+            echo "::endgroup::"
+          done
+          for t in "${failed[@]}"; do echo "::error title=PC test failed::$t (open its group in the log above)"; done
+          [ ${#failed[@]} -eq 0 ] && echo "All PC tests passed"
 
   # After a push to the shared branch (e.g. a merged PR), copy the new firmware into firmware/ in
   # the repo, so the latest build for each board is always there to download. Only when every board

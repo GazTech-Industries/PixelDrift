@@ -34,7 +34,7 @@ const char* const KIND_NAMES[NUM_LAMP_KINDS] = {
     "TURN_LEFT", "TURN_RIGHT", "EXHAUST", "FOGLIGHT", "OTHER", "STATUS"
 };
 const char* const OUTPUT_NAMES[NUM_LED_OUTPUTS] = { "carRgb", "underglow", "carRgbw", "spectator" };
-const char* const PROTO_NAMES[NUM_RC_PROTOCOLS] = { "SBUS", "SANWA", "PWM" };
+const char* const PROTO_NAMES[NUM_RC_PROTOCOLS] = { "SBUS", "SANWA", "PWM", "IBUS" };
 const char* const PWM_WIRE2_NAMES[NUM_PWM_WIRE2] = { "steering", "aux1" };
 const char* const LED_DRIVER_NAMES[NUM_LED_DRIVERS] = { "PixelDrift", "FastLED" };
 const char* const AUX_FN_NAMES[NUM_AUX_FUNCTIONS] = { "none", "lights", "highBeam", "underglow", "underglowHue", "spectator" };
@@ -57,10 +57,24 @@ void readNum(JsonVariantConst v, T& out) {
     if (v.is<T>()) out = v.as<T>();
 }
 
+// Copies as much of `in` as fits, in whole characters. Accents, Japanese and emoji take 2 to 4 bytes each, and
+// one cut in the middle reaches the page as a "?", so a profile's name there wouldn't match its file any more.
+void copyText(char* out, const char* in, size_t len) {
+    strlcpy(out, in, len);
+    const size_t n = strlen(out);
+    size_t last = n;   // where the last character starts
+    while (last > 0 && (uint8_t(out[last - 1]) & 0xC0) == 0x80) last--;
+    if (last == 0) return;
+    last--;
+    const uint8_t lead = out[last];
+    const size_t size = lead >= 0xF0 ? 4 : lead >= 0xE0 ? 3 : lead >= 0xC0 ? 2 : 1;
+    if (n - last < size) out[last] = '\0';
+}
+
 void readStr(JsonVariantConst v, char* out, size_t len) {
     const char* s = v.as<const char*>();
     if (s == nullptr) return;
-    strlcpy(out, s, len);
+    copyText(out, s, len);
 }
 
 void hsvToJson(const Hsv& c, JsonArray arr) {
@@ -80,6 +94,25 @@ void hsvFromJson(JsonVariantConst v, Hsv& c) {
 template <typename T>
 T clampTo(T v, T lo, T hi) {
     return v < lo ? lo : (v > hi ? hi : v);
+}
+
+// Writes `doc` to `path`, by way of `tmpPath`. The old file is only replaced once the new one is known to be
+// whole, and in one step (LittleFS's rename), so a failed write or a power cut leaves the old file or the new
+// one, never neither. False, with the old file untouched, if it couldn't be written.
+bool writeJsonFile(const JsonDocument& doc, const char* tmpPath, const char* path) {
+    if (doc.overflowed()) return false;   // memory ran out while it was built, so some settings are missing
+    const size_t want = measureJson(doc);
+    File f = LittleFS.open(tmpPath, "w");
+    if (!f) return false;
+    const size_t written = serializeJson(doc, f);
+    f.close();
+    // Writes are buffered, so one that fails as the file closes only shows in the size of the file
+    f = LittleFS.open(tmpPath, "r");
+    const bool whole = f && written == want && f.size() == want;
+    if (f) f.close();
+    if (whole && LittleFS.rename(tmpPath, path)) return true;
+    LittleFS.remove(tmpPath);
+    return false;
 }
 
 // Why a pin can't be used for LEDs on this board, or nullptr if it can.
@@ -302,6 +335,8 @@ void configDescribe(JsonObject out) {
     out["rcCalMax"]     = RC_SBUS_CAL_MAX;
     out["sanwaCalMin"]  = RC_SANWA_CAL_MIN;
     out["sanwaCalMax"]  = RC_SANWA_CAL_MAX;
+    out["ibusCalMin"]   = RC_IBUS_CAL_MIN;
+    out["ibusCalMax"]   = RC_IBUS_CAL_MAX;
     out["rcCalMinSpan"] = RC_CAL_MIN_SPAN;
     out["rcDeadbandMax"] = RC_DEADBAND_MAX;
     out["pwmCalMin"]     = RC_PWM_CAL_MIN;
@@ -392,6 +427,7 @@ void configToJson(const Config& cfg, JsonDocument& doc) {
     JsonObject db = rc["deadband"].to<JsonObject>();
     db["throttle"] = cfg.rc.throttleDeadband;
     db["steering"] = cfg.rc.steeringDeadband;
+    rc["learnCentre"] = cfg.rc.learnCentre;
     JsonArray rev = rc["reverse"].to<JsonArray>();
     for (uint8_t i = 0; i < MAX_RC_CHANNELS; i++) {
         rev.add(cfg.rc.reverse[i]);
@@ -438,6 +474,20 @@ void configToJson(const Config& cfg, JsonDocument& doc) {
     doc["ledDriver"] = LED_DRIVER_NAMES[cfg.ledDriver < NUM_LED_DRIVERS ? cfg.ledDriver : LED_DRIVER_FASTLED];
 
     if (cfg.profile[0] != '\0') doc["profile"] = cfg.profile;
+}
+
+// Carries the serial ranges over when the receiver type changes to or from iBUS, whose units differ:
+// microseconds, with 1000..2000 where SBUS has 192..1792 (0.625 us a count). Left alone, SBUS sticks
+// would read as full brake and hard left in an iBUS range. Going back gives the old range again,
+// give or take a count.
+static void convertRanges(RcConfig& rc, uint8_t from, uint8_t to) {
+    if ((from == RC_PROTO_IBUS) == (to == RC_PROTO_IBUS)) return;
+    for (uint8_t i = 0; i < MAX_RC_CHANNELS; i++) {
+        for (uint16_t* v : {&rc.low[i], &rc.high[i]}) {
+            const float out = to == RC_PROTO_IBUS ? (*v - 992) * 0.625f + 1500 : (*v - 1500) * 1.6f + 992;
+            *v = out < RC_CAL_MIN ? RC_CAL_MIN : uint16_t(out + 0.5f);
+        }
+    }
 }
 
 void configFromJson(Config& cfg, JsonVariantConst root) {
@@ -508,7 +558,9 @@ void configFromJson(Config& cfg, JsonVariantConst root) {
     readNum(t["specFlashMs"], cfg.timings.specFlashMs);
 
     JsonObjectConst rc = root["rc"];
+    const uint8_t oldProtocol = cfg.rc.protocol;
     cfg.rc.protocol = lookup(PROTO_NAMES, NUM_RC_PROTOCOLS, rc["protocol"], cfg.rc.protocol);
+    convertRanges(cfg.rc, oldProtocol, cfg.rc.protocol);   // before rc.cal, which is in the new type's units
     readNum(rc["channels"], cfg.rc.channels);
     JsonArrayConst cal = rc["cal"];
     for (uint8_t i = 0; i < MAX_RC_CHANNELS && i < cal.size(); i++) {
@@ -523,6 +575,7 @@ void configFromJson(Config& cfg, JsonVariantConst root) {
     cfg.rc.pwmWire2 = lookup(PWM_WIRE2_NAMES, NUM_PWM_WIRE2, rc["pwmWire2"], cfg.rc.pwmWire2);   // missing: unchanged
     readNum(rc["deadband"]["throttle"], cfg.rc.throttleDeadband);
     readNum(rc["deadband"]["steering"], cfg.rc.steeringDeadband);
+    readNum(rc["learnCentre"], cfg.rc.learnCentre);   // missing (older configs and profiles): unchanged
     JsonArrayConst rev = rc["reverse"];   // missing (older configs and profiles): nothing reversed
     for (uint8_t i = 0; i < MAX_RC_CHANNELS && i < rev.size(); i++) {
         readNum(rev[i], cfg.rc.reverse[i]);
@@ -557,7 +610,13 @@ void configFromJson(Config& cfg, JsonVariantConst root) {
         strlcpy(name, w["ssid"].as<const char*>(), sizeof name);
         wifiSuffixFromSsid(name, cfg.wifi.suffix);
     }
-    readStr(w["password"], cfg.wifi.password, sizeof(cfg.wifi.password));
+    // Only one the network can use: empty (open), or 8 to WIFI_PASS_MAX characters. Any other is ignored and the
+    // one in use stays: cutting it short would lock the driver out, dropping it would open the network.
+    const char* pass = w["password"];
+    const size_t passLen = pass != nullptr ? strlen(pass) : 0;
+    if (pass != nullptr && (passLen == 0 || (passLen >= WIFI_PASS_MIN && passLen <= WIFI_PASS_MAX))) {
+        strlcpy(cfg.wifi.password, pass, sizeof cfg.wifi.password);
+    }
     readNum(w["apWindowS"], cfg.wifi.apWindowS);
 
     const char* menu = root["page"]["menu"];
@@ -653,6 +712,12 @@ void configValidate(Config& cfg) {
             lo = RC_CAL_DEFAULT_LOW;
             hi = RC_CAL_DEFAULT_HIGH;
         }
+        // iBUS sends microseconds, so a range in SBUS units (192..1792, kept from before a switch
+        // to iBUS) would put every stick off centre: use iBUS's 1000..2000 until it is learned
+        if (cfg.rc.protocol == RC_PROTO_IBUS && (lo < RC_IBUS_CAL_MIN || hi > RC_IBUS_CAL_MAX)) {
+            lo = RC_IBUS_DEFAULT_LOW;
+            hi = RC_IBUS_DEFAULT_HIGH;
+        }
     }
     for (uint8_t i = 0; i < RC_PWM_INPUTS; i++) {
         uint16_t& lo = cfg.rc.pwmLow[i];
@@ -692,7 +757,7 @@ void configValidate(Config& cfg) {
     }
     cfg.wifi.password[WIFI_PASS_LEN - 1] = '\0';
     // WPA2 needs 8+ characters; anything shorter is treated as an open network.
-    if (strlen(cfg.wifi.password) < 8) cfg.wifi.password[0] = '\0';
+    if (strlen(cfg.wifi.password) < WIFI_PASS_MIN) cfg.wifi.password[0] = '\0';
     cfg.wifi.apWindowS = clampTo<uint16_t>(cfg.wifi.apWindowS, 10, 600);
     cfg.power.limitMa = clampTo<uint16_t>(cfg.power.limitMa, 0, POWER_LIMIT_MAX_MA);
     cfg.power.boardMa = clampTo<uint16_t>(cfg.power.boardMa, 0, POWER_BOARD_MAX_MA);
@@ -751,18 +816,7 @@ bool configSave() {
 
     JsonDocument doc;
     configToJson(config, doc);
-
-    File f = LittleFS.open(CONFIG_TMP_PATH, "w");
-    if (!f) return false;
-    const size_t written = serializeJson(doc, f);
-    f.close();
-    if (written == 0) {
-        LittleFS.remove(CONFIG_TMP_PATH);
-        return false;
-    }
-    // Swap in the new file only once it's fully written, so a power cut can't leave half a config.
-    LittleFS.remove(CONFIG_PATH);
-    return LittleFS.rename(CONFIG_TMP_PATH, CONFIG_PATH);
+    return writeJsonFile(doc, CONFIG_TMP_PATH, CONFIG_PATH);
 }
 
 void configFactoryReset() {
@@ -874,7 +928,7 @@ void profilePath(uint8_t slot, char* buf, size_t len) {
 }
 
 // The name of the profile in `slot`. False if the slot is empty or its file can't be read.
-bool profileNameAt(uint8_t slot, char* name, size_t len) {
+bool profileNameAt(uint8_t slot, char name[PROFILE_NAME_LEN]) {
     name[0] = '\0';
     if (!fsMounted) return false;
     char path[24];
@@ -888,15 +942,14 @@ bool profileNameAt(uint8_t slot, char* name, size_t len) {
     const DeserializationError err = deserializeJson(doc, f, DeserializationOption::Filter(filter));
     f.close();
     if (err) return false;
-    readStr(doc["name"], name, len);
-    return name[0] != '\0';
+    return profileTidyName(doc["name"], name);   // as profileFind()'s callers have it
 }
 
 // The slot holding a profile called `name` (ignoring case), or MAX_PROFILES if there isn't one
 uint8_t profileFind(const char* name) {
     char n[PROFILE_NAME_LEN];
     for (uint8_t i = 0; i < MAX_PROFILES; i++) {
-        if (profileNameAt(i, n, sizeof n) && strcasecmp(n, name) == 0) return i;
+        if (profileNameAt(i, n) && strcasecmp(n, name) == 0) return i;
     }
     return MAX_PROFILES;
 }
@@ -943,7 +996,7 @@ bool profileTidyName(const char* in, char out[PROFILE_NAME_LEN]) {
     out[0] = '\0';
     if (in == nullptr) return false;
     while (*in == ' ') in++;
-    strlcpy(out, in, PROFILE_NAME_LEN);
+    copyText(out, in, PROFILE_NAME_LEN);
     size_t n = strlen(out);
     while (n > 0 && out[n - 1] == ' ') out[--n] = '\0';
     return n > 0;
@@ -952,7 +1005,7 @@ bool profileTidyName(const char* in, char out[PROFILE_NAME_LEN]) {
 void profileList(ProfileList& out) {
     out.count = 0;
     for (uint8_t i = 0; i < MAX_PROFILES; i++) {
-        if (profileNameAt(i, out.names[out.count], PROFILE_NAME_LEN)) out.count++;
+        if (profileNameAt(i, out.names[out.count])) out.count++;
     }
 }
 
@@ -983,9 +1036,16 @@ const char* profileSave(const Config& cfg, const char* rawName) {
     if (!fsMounted) return "The board's storage isn't working";
 
     uint8_t slot = profileFind(name);
+    char path[24];
     if (slot == MAX_PROFILES) {   // a new one goes in the first free slot
+        for (slot = 0; slot < MAX_PROFILES; slot++) {
+            profilePath(slot, path, sizeof path);
+            if (!LittleFS.exists(path)) break;
+        }
+    }
+    if (slot == MAX_PROFILES) {   // or in place of a damaged one, which the page doesn't list
         char n[PROFILE_NAME_LEN];
-        for (slot = 0; slot < MAX_PROFILES && profileNameAt(slot, n, sizeof n); slot++) {}
+        for (slot = 0; slot < MAX_PROFILES && profileNameAt(slot, n); slot++) {}
         if (slot == MAX_PROFILES) return "There's no room for another profile. Delete one first.";
     }
 
@@ -1002,18 +1062,8 @@ const char* profileSave(const Config& cfg, const char* rawName) {
     doc["name"] = name;
     doc["config"] = settings;
 
-    File f = LittleFS.open(PROFILE_TMP_PATH, "w");
-    if (!f) return "Couldn't write the profile";
-    const size_t written = serializeJson(doc, f);
-    f.close();
-    char path[24];
     profilePath(slot, path, sizeof path);
-    if (written == 0) {
-        LittleFS.remove(PROFILE_TMP_PATH);
-        return "Couldn't write the profile";
-    }
-    LittleFS.remove(path);
-    if (!LittleFS.rename(PROFILE_TMP_PATH, path)) return "Couldn't write the profile";
+    if (settings.overflowed() || !writeJsonFile(doc, PROFILE_TMP_PATH, path)) return "Couldn't write the profile";
     logOut->printf("[config] saved profile \"%s\" as %s\n", name, path);
     recentUpdate(name, true);
     return nullptr;
@@ -1049,7 +1099,7 @@ const char* profileLoad(const char* rawName, Config& cfg) {
     cfg.battery = battery;
     cfg.ledDriver = ledDriver;
     cfg.onboardLed = onboardLed;
-    readStr(doc["name"], cfg.profile, sizeof(cfg.profile));
+    profileTidyName(doc["name"], cfg.profile);
     configValidate(cfg);
     logOut->printf("[config] loaded profile \"%s\" from %s\n", cfg.profile, path);
     recentUpdate(cfg.profile, true);
