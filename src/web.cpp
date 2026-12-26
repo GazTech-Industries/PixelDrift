@@ -9,7 +9,7 @@
 //        (also /apple-touch-icon-precomposed.png, which iPhones ask for anyway)
 // Anything else that isn't /api/ is redirected to /.
 //
-// API (all JSON). Reboot, reset, exit, update and rollback refuse (403) a web page from another site:
+// API (all JSON). Reboot, reset, exit, update, rollback and restarts refuse (403) a web page from another site:
 //   GET  /api/config     the current settings. A Wi-Fi password shows as "********", and
 //                        sending "********" back leaves the password as it is.
 //   POST /api/config     change settings. Any part of config.json can be sent; keys that are
@@ -928,6 +928,7 @@ void webBegin(Print& log, WebStatusFiller status, uint8_t bootButtonPin) {
     server.on("/api/update", HTTP_GET, handleGetUpdate);
     server.on("/api/update", HTTP_POST, handleUpdateDone, nullptr, handleUpdateBody);
     server.on("/api/restarts", HTTP_POST, [](AsyncWebServerRequest* r) {
+        if (fromAnotherSite(r)) return sendError(r, 403, OTHER_SITE_ERROR);
         clearUnexpectedRestarts();
         r->send(200, "application/json", "{\"ok\":true}");
     });
