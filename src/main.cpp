@@ -9,8 +9,8 @@
 //   MAJOR a breaking change, e.g. old config.json or profiles no longer load (MINOR and FIX go to 0)
 // The build date comes from tools/build_date.py at build time.
 #define VERSION_MAJOR 1
-#define VERSION_MINOR 20
-#define VERSION_FIX 2
+#define VERSION_MINOR 24
+#define VERSION_FIX 9
 
 #include <Arduino.h>
 #define FASTLED_INTERNAL //Supress FastLED pragma warning
@@ -3300,8 +3300,8 @@ void webStatus(JsonObject out){
     }
 
     // The LED driver in use since power-up and, for PixelDrift's own, how its refills are doing:
-    // frames sent, frames cut short by a late refill (harmless), frames glitched (the hardware ran
-    // past the data), errors, resets, and the closest a refill came to being late in the last 5 s
+    // frames sent, frames cut short by a late refill (harmless), frames glitched (the hardware missed
+    // the end marker), errors, resets, and the closest a refill came to being late in the last 5 s
     JsonObject driver = out["ledDriver"].to<JsonObject>();
     driver["name"] = ledDriverInUse < pixeldrift::NUM_LED_DRIVERS ? pixeldrift::ledDriverName(ledDriverInUse) : "none";
     if (ledDriverInUse == pixeldrift::LED_DRIVER_PIXELDRIFT){

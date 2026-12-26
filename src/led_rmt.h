@@ -18,12 +18,14 @@
 //    core that calls ledRmtBegin(): Arduino's loop core (1), away from Wi-Fi on core 0.
 //  - The pixels are scaled (brightness, dithering, RGBW) before sending, so the interrupt only
 //    turns bytes into RMT symbols.
-//  - A late refill never re-sends old data. Before each refill the interrupt works out how close
-//    the hardware is to the end of the data written so far (from the CPU clock: every bit of a
-//    strip is the same length). If it's too close, it ends the frame there instead, on a whole
-//    LED. The LEDs after that keep their last colour until the next frame, which is invisible
-//    (RMT4 did this too). If the hardware has already run past the data, the channel is stopped
-//    at once. Both are counted (see LedRmtStats).
+//  - A late refill never re-sends old data. The data in the memory always has an end marker after
+//    it, which the next refill replaces. If that refill is too late, the hardware stops at the
+//    marker, on a whole LED. The LEDs after that keep their last colour until the next frame, which
+//    is invisible (RMT4 did this too). These are counted (LedRmtStats' cut).
+//  - A refill that's late but in time catches up: it works out from the CPU clock how much has been
+//    sent (every bit of a strip is the same length), so the memory is filled right up again and one
+//    held-up interrupt doesn't leave the rest of the frame with less slack.
+// test/led_rmt runs the driver on a PC against a simulated RMT, with interrupts held up.
 //
 // The FastLED side (brightness, dithering, RGBW, colour order, the power limit) is unchanged:
 // main.cpp plugs this in as a FastLED controller (RmtLedController).
@@ -71,7 +73,7 @@ void ledRmtSend(int strip, uint16_t leds);
 struct LedRmtStats {
     uint32_t frames;     // strip frames sent
     uint32_t cut;        // frames ended early on a whole LED because a refill was late (harmless)
-    uint32_t stale;      // frames where the hardware ran past the data before the refill (a glitch)
+    uint32_t stale;      // frames stopped because the hardware missed the end marker (a glitch, not expected)
     uint32_t errors;     // RMT error interrupts
     uint32_t stuck;      // times a strip didn't finish within 100 ms and the driver was reset
     uint32_t minSlackUs; // closest a refill came to being late, in us (since the last reset), or 0xFFFF if none yet
