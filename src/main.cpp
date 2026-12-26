@@ -1843,13 +1843,19 @@ void updatePwmRcValues(){
     const bool newSteering = PwmRC_update(PWM_STEERING);
     for (uint8_t i = PWM_AUX1; i <= PWM_AUX2; i++) PwmRC_update(i);
     updateRcSignal(newThrottle);  // the signal is the throttle: a new throttle pulse since the last read
-    if (!rcSignalLost){
+    static uint32_t lostMs = 0;   // when the signal was last lost
+    if (rcSignalLost){
+        lostMs = millis();
+    }
+    else{
         // Aux 1 / Aux 2 (CH3 / CH4): a wire counts while its pulses keep coming, as the throttle's do.
-        // While the signal is lost they keep their last positions, as a serial receiver's switches do.
+        // While the signal is lost they keep their last positions, as a serial receiver's switches do, and
+        // when it comes back they keep them until their own first pulse, which comes after the throttle's.
         const uint32_t now = millis();
         for (uint8_t k = 0; k < pixeldrift::RC_PWM_AUX; k++){
             const PwmChannel& c = pwmCh[PWM_AUX1 + k];
-            pwmAuxLive[k] = c.seen && (now - c.lastMs) < RC_LOST_MS;
+            const bool waiting = pwmAuxLive[k] && (now - lostMs) < RC_LOST_MS;
+            pwmAuxLive[k] = c.seen && (waiting || (now - c.lastMs) < RC_LOST_MS);
             if (pwmAuxLive[k]) auxVal[k] = PwmRC_auxValue(k);
         }
     }
