@@ -269,9 +269,9 @@ channel ranges, so everything that reads the channel follows it.
   then settle to their Running colour. Without it they fade up to their own brightness. They fade
   out when the lights go off.
 - **High beam flash** on an aux switch shows the headlights' Function colour.
-- The **LED power switch** pin goes high while the lights are on (or while the page is lighting
-  LEDs), for a MOSFET or switch on the LED supply. The PixelDrift PCB has no LED power switch, so
-  its build has none and the page doesn't show one.
+- The **LED power switch** pin goes high while the lights are on, while a turn signal or a lamp's Dark
+  colour shows with them off, or while the page is lighting LEDs, for a MOSFET or switch on the LED
+  supply. The PixelDrift PCB has no LED power switch, so its build has none and the page doesn't show one.
 
 ### Hazards
 
