@@ -1022,8 +1022,9 @@ bool SerialRC_read(bool& good){
     // A real lost frame can't carry new stick moves. A receiver that flags frames whose
     // sticks move is misusing the flag, so from then on only its failsafe flag counts.
     // Only between two flagged frames: a receiver may jump to its failsafe positions on the
-    // first lost frame, but after that they stay put.
-    if (d.lost_frame && rcLink.lostFlag && !d.failsafe && !rcLink.lostFlagIgnored &&
+    // first lost frame, but after that they stay put. Nor after a failsafe frame: the sticks
+    // move from the failsafe positions to the real ones as the transmitter comes back.
+    if (d.lost_frame && rcLink.lostFlag && !d.failsafe && !rcLink.failsafeFlag && !rcLink.lostFlagIgnored &&
         rcChannelsMoved(rcRaw, d.ch, n)){
         rcLink.lostFlagIgnored = true;
         Terminal.println("[rc] The receiver sets SBUS \"lost frame\" on live frames, so only its failsafe flag counts");
@@ -1986,13 +1987,15 @@ void updateSerialRcValues(){
                 steeringAngle = 0;
                 throttlePercent = 0;
             }
-            else{
-                // From the learned neutral to the calibrated ends, -100..100 %
+            else if (goodFrame){
+                // From the learned neutral to the calibrated ends, -100..100 %. Only from good frames:
+                // a failsafe or lost frame can hold the receiver's failsafe positions, so until the
+                // signal counts as lost (RC_LOST_MS) the car carries on with the last real sticks.
                 steeringAngle = applyDeadband(SerialRC_neutralPercent(STEERING), pixeldrift::config.rc.steeringDeadband) * 0.9f;
                 throttlePercent = lroundf(applyDeadband(SerialRC_neutralPercent(THROTTLE),
                                                         pixeldrift::config.rc.throttleDeadband));
             }
-            if (!rcSignalLost){
+            if (goodFrame && !rcSignalLost){
                 for (uint8_t i = 0; i < rcNumAux(); i++){
                     const pixeldrift::AuxChannel& aux = pixeldrift::config.rc.aux[i];
                     const uint8_t ch = RC_FIRST_AUX_CH + i;
