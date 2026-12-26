@@ -239,6 +239,19 @@ def learn(page, car):
     assert car.config["rc"]["cal"][0] == [300, 1700], car.config["rc"]["cal"][0]
 
 
+def learn_after_reboot(page, car):
+    """Ranges can't be learned from the old receiver once another type is picked"""
+    car.status["rc"].update(signal=True, raw=[300] * 8)
+    settings(page, "rc")
+    before = car.config["rc"]["cal"]
+    page.evaluate("change({rc: {protocol: 'SANWA'}})")
+    saved(page)
+    page.locator("#learn").tap()
+    assert not page.evaluate("!!learn"), "learning started"
+    page.wait_for_function("() => $('toast').textContent.includes('Reboot first')", timeout=2000)
+    assert car.config["rc"]["cal"] == before
+
+
 def not_settings(page, car):
     """A file with no settings in it isn't reported as imported"""
     settings(page, "setup")
@@ -279,7 +292,7 @@ def all_screens(page, car):
             assert not any(w in text for w in ("undefined", "NaN", "[object")), screen
 
 
-CHECKS = [lost_link, refused, done_waits, done_updating, empty_number, password, next_tap, learn, not_settings,
+CHECKS = [lost_link, refused, done_waits, done_updating, empty_number, password, next_tap, learn, learn_after_reboot, not_settings,
           typing_name, welcome_retry, all_screens]
 
 

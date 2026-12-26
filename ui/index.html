@@ -2011,6 +2011,9 @@ function calSpec(rc) {
 $("learn").addEventListener("click", () => {
   const cs = calSpec(st && st.rc);
   if (!cs) return;
+  // Another receiver type is picked but the car still reads the old one until a reboot, and their units differ
+  if (st.rc.protocol !== cfg.rc.protocol)
+    return toast("Reboot first: the car still uses " + label(RX_LABELS, st.rc.protocol), true);
   learn = {lo: cs.now.map(() => Infinity), hi: cs.now.map(() => -Infinity)};   // filled in by updateRc()
   renderRc();
 });
