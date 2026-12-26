@@ -593,7 +593,9 @@ const testWhere = id => id === "onboard" ? "The board's RGB LED" : "Every LED in
 const STATE_LABELS = {IDLING: "Idle", DRIVING: "Driving", TURBO: "Turbo", BRAKING: "Braking",
   REVERSING: "Reversing", TURNING_LEFT: "Turning left", TURNING_RIGHT: "Turning right"};
 const CHANNEL_NAMES = ["Steering", "Throttle", "Gyro", "AUX1", "AUX2", "AUX3", "AUX4", "AUX5"];
-const RX_LABELS = {SBUS: "SBUS", SANWA: "Sanwa SSL", PWM: "PWM"};
+const RX_LABELS = {SBUS: "SBUS", SANWA: "Sanwa SSL", PWM: "PWM", IBUS: "iBUS"};
+// Receivers whose channel count is picked on the page (3 to 8); Sanwa always sends 4
+const pickChannels = p => p === "SBUS" || p === "IBUS";
 
 const nice = k => String(k).replace(/_/g, " ").replace(/([a-z])([A-Z0-9])/g, "$1 $2").toLowerCase()
   .replace(/^./, c => c.toUpperCase());
@@ -1727,7 +1729,7 @@ function renderRxPick() {
   const type = select(board.protocols, rc.protocol, RX_LABELS, async v => {
     const before = JSON.stringify(cfg.outputs) + cfg.ledPowerPin;
     change(v === "SANWA" ? {rc: {protocol: v, channels: 4}} : {rc: {protocol: v}});
-    // Redraw the picker now, so SBUS gets its channel list straight away (renderRc() leaves the
+    // Redraw the picker now, so SBUS and iBUS get their channel list straight away (renderRc() leaves the
     // picker alone while one of its lists has focus, which this one still does)
     renderRxPick();
     renderRc();
@@ -1736,7 +1738,7 @@ function renderRxPick() {
     if (JSON.stringify(cfg.outputs) + cfg.ledPowerPin !== before) toast("Moved LED pins off the PWM inputs. Check them on Setup.", true);
   });
   let chans;
-  if (rc.protocol === "SBUS") {
+  if (pickChannels(rc.protocol)) {
     const n = ["3", "4", "5", "6", "7", "8"];
     chans = select(n, String(rc.channels), Object.fromEntries(n.map(x => [x, x + " channels"])), v => {
       change({rc: {channels: Number(v)}});
@@ -1763,7 +1765,9 @@ function renderRxPick() {
   $("rxPick").replaceChildren(...fields);
 
   let hint = rc.protocol !== "PWM"
-    ? "CH1 steering, CH2 throttle, CH3 gyro, then AUX1 to AUX5." + (rc.protocol === "SANWA" ? " Sanwa sends 4 channels." : "")
+    ? "CH1 steering, CH2 throttle, CH3 gyro, then AUX1 to AUX5." + (rc.protocol === "SANWA" ? " Sanwa sends 4 channels." : "") +
+      (rc.protocol === "IBUS" ? " Use the receiver's iBUS servo port, not its sensor port, and set failsafe on the " +
+        "transmitter: iBUS has no failsafe flag, so the car only sees the signal as lost if the receiver stops sending." : "")
     : twoWire()
     ? "Two wires: CH2 throttle on " + pwmPin(0) + ", always, and the second wire on " + pwmPin(1) + " for steering or " +
       "Aux 1. With Aux 1 the car has no steering input, so turn signals from steering don't work; with steering " +
@@ -1772,7 +1776,7 @@ function renderRxPick() {
       " and CH4 Aux 2 on " + pwmPin(3) + ". Aux 1 and Aux 2 are optional: set what they do under Switches and knobs. " +
       "LEDs can't use those pins while the receiver is PWM.";
   const now = st && st.rc;
-  if (now && (now.protocol !== rc.protocol || (rc.protocol === "SBUS" && now.channels !== rc.channels))) {
+  if (now && (now.protocol !== rc.protocol || (pickChannels(rc.protocol) && now.channels !== rc.channels))) {
     hint += " The car uses " + label(RX_LABELS, now.protocol) + (now.protocol === "PWM" ? "" : ", " + now.channels +
       " channels,") + " until it reboots.";
   } else {
@@ -1918,7 +1922,7 @@ function linkText(rc) {
   if (!l.fps) {
     const what = l.frames ? "No frames for " + Math.round((l.frameAgeMs || 0) / 1000) + " s" : "No frames since power-up";
     return what + ". " + (l.uartErrors || l.badFrames
-      ? "Something is arriving on the RX pin but it doesn't read as " + rc.protocol + ": check the receiver's output is set to " + rc.protocol + "."
+      ? "Something is arriving on the RX pin but it doesn't read as " + label(RX_LABELS, rc.protocol) + ": check the receiver's output is set to " + label(RX_LABELS, rc.protocol) + "."
       : "Nothing is arriving on the RX pin: check the wire and that the receiver has power.");
   }
   let t = l.fps + " frames/s";
@@ -1937,8 +1941,10 @@ function linkText(rc) {
 // are stored throttle, steering, aux 1, aux 2 (rc.pwmCal); order lists them by channel for the bars.
 function calSpec(rc) {
   const sanwa = rc && rc.protocol === "SANWA" && board.sanwaCalMax;
-  if (rc && rc.raw) return {now: rc.raw, key: "cal", min: sanwa ? board.sanwaCalMin : board.rcCalMin,
-    max: sanwa ? board.sanwaCalMax : board.rcCalMax, minSpan: board.rcCalMinSpan,
+  const ibus = rc && rc.protocol === "IBUS" && board.ibusCalMax;
+  if (rc && rc.raw) return {now: rc.raw, key: "cal",
+    min: sanwa ? board.sanwaCalMin : ibus ? board.ibusCalMin : board.rcCalMin,
+    max: sanwa ? board.sanwaCalMax : ibus ? board.ibusCalMax : board.rcCalMax, minSpan: board.rcCalMinSpan,
     names: rc.raw.map((v, i) => "CH" + (i + 1) + " " + CHANNEL_NAMES[i] + (isReversed(i) ? " ⇄" : ""))};
   // A two-wire board learns only its two wires: throttle, and steering or aux 1
   if (rc && rc.us && cfg.rc.pwmCal) return {now: rc.us, key: "pwmCal", min: board.pwmCalMin, max: board.pwmCalMax,

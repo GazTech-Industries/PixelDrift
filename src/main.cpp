@@ -332,7 +332,7 @@ the battery while the ESP32 sleeps. Unplug the battery soon after a cutoff.
 
 /* #### Pick ONE receiver type: the default for a new config.json #### */
 /*
-SBUS, Sanwa and PWM receivers are all built in. config.json picks the one in use at boot, and the
+SBUS, Sanwa, iBUS and PWM receivers are all built in. config.json picks the one in use at boot, and the
 RC screen on the web page can change it (that needs a reboot). The type and channel count below
 are only the factory defaults.
 A PWM receiver has up to 4 wires: CH1 steering on GPIO 6, CH2 throttle on GPIO 5, CH3 Aux 1 on
@@ -345,6 +345,7 @@ the RC screen sets to steering or Aux 1 (config.json rc.pwmWire2; PWM_WIRE2 belo
 // #define RC_PWM
 #define SBUS
 // #define SANWA
+// #define IBUS
 // Two-wire boards (PixelDrift PCB): the second PWM wire's factory default, PWM_WIRE2_STEERING or PWM_WIRE2_AUX1
 #define PWM_WIRE2 pixeldrift::PWM_WIRE2_STEERING
 
@@ -357,6 +358,7 @@ Currently the code supports the following receiver types:
  - PWM (2 to 4 channels: steering, throttle, then Aux 1 and Aux 2 if they're wired)
  - SBUS (3 channels, 4 channels, 5 channels, 6 channels, 7 channels, or 8 channels)
  - SANWA (3 channels or 4 channels)
+ - IBUS (3 channels to 8 channels, like SBUS; FlySky receivers send 14 or 18)
 
 Channel useage is as follows:
 CH1 - Steering - Used for steering input to drive turn signals and steering angle.
@@ -455,11 +457,13 @@ const bool learnCentreAtPowerUp = true;
 const uint32_t ledTestStepMs = 5000;  // How long each LED test step is shown for
 
 // The receiver picked above, as the factory default for config.json's rc.protocol
-#if defined(SBUS) + defined(SANWA) + defined(RC_PWM) > 1
-    #error "Define only one of RC_PWM, SBUS or SANWA"
+#if defined(SBUS) + defined(SANWA) + defined(IBUS) + defined(RC_PWM) > 1
+    #error "Define only one of RC_PWM, SBUS, SANWA or IBUS"
 #endif
 #if defined(SANWA)
     const uint8_t BUILD_RC_PROTOCOL = pixeldrift::RC_PROTO_SANWA;
+#elif defined(IBUS)
+    const uint8_t BUILD_RC_PROTOCOL = pixeldrift::RC_PROTO_IBUS;
 #elif defined(RC_PWM)
     const uint8_t BUILD_RC_PROTOCOL = pixeldrift::RC_PROTO_PWM;
 #else
@@ -880,8 +884,8 @@ uint16_t switchPosition(uint16_t pulse, uint16_t lo, uint16_t hi, uint8_t positi
     return ((uint32_t)(pulse - lo) * (positions - 1) + span / 2) / span;
 }
 
-// Both serial decoders are built in, on the same port. Only the one config.json picks is
-// started (SerialRC_begin()), so the other never touches the port.
+// All three serial decoders are built in, on the same port. Only the one config.json picks is
+// started (SerialRC_begin()), so the others never touch the port.
 #include "sanwa_ssl.h"
 
 #if defined(ESP32)
@@ -903,6 +907,16 @@ uint16_t switchPosition(uint16_t pulse, uint16_t lo, uint16_t hi, uint8_t positi
 #endif
 static_assert(pixeldrift::MAX_RC_CHANNELS <= gti::SbusData::NUM_CH, "more RC channels than SBUS carries");
 
+// FlySky iBUS: 115200 baud 8N1, not inverted, channels in microseconds. Decoded by the Gaz Tech
+// Industries iBUS library (GazTech-Industries/IBUS_Decoder), which finds frames by the quiet gap
+// between them like the SBUS one, and only takes a frame whose 0x20 0x40 header and checksum are
+// right, so lost bytes cost one frame and can't leave it locked onto the wrong byte.
+#include "ibus_decoder.h"
+#if defined(ESP32)
+    gti::IbusRx Ibus_rx(&RX_BUS, RC_RX_PIN, RC_TX_PIN);
+#endif
+static_assert(pixeldrift::MAX_RC_CHANNELS <= gti::IbusData::NUM_CH, "more RC channels than iBUS carries");
+
     // The latest frame's channel readings, CH1 first, whichever serial receiver sent it
     uint16_t rcRaw[pixeldrift::MAX_RC_CHANNELS] = {};
 
@@ -917,7 +931,7 @@ static_assert(pixeldrift::MAX_RC_CHANNELS <= gti::SbusData::NUM_CH, "more RC cha
 // run from power-up. uartErrors is bumped from the serial port's event task.
 struct SerialRcLink {
     uint32_t frames = 0;           // frames decoded
-    uint32_t lostFrames = 0;       // SBUS frames with the receiver's "lost frame" flag
+    uint32_t lostFrames = 0;       // SBUS frames with the receiver's "lost frame" flag (Sanwa and iBUS have none)
     uint32_t failsafeFrames = 0;   // SBUS frames with the receiver's failsafe flag
     volatile uint32_t uartErrors = 0;   // framing, parity, break and overflow errors on the port
     bool     anyFrame = false;     // a frame has come in since power-up
@@ -934,6 +948,9 @@ uint32_t rcLinkSecondFrames = 0;
 void SerialRC_begin(){
     if (rcProtocol == pixeldrift::RC_PROTO_SANWA){
         Ssl_rx.Begin();
+    }
+    else if (rcProtocol == pixeldrift::RC_PROTO_IBUS){
+        Ibus_rx.Begin();
     }
     else{
         Sbus_rx.Begin();
@@ -974,6 +991,23 @@ bool SerialRC_read(bool& good){
         good = true;
         return true;
     }
+    // iBUS has no failsafe or lost-frame flag: a receiver that has lost the transmitter either
+    // stops sending (caught by the frame age, see updateRcSignal()) or sends the failsafe
+    // positions set on the transmitter, which look like sticks
+    if (rcProtocol == pixeldrift::RC_PROTO_IBUS){
+        if (!Ibus_rx.Read()){
+            return false;
+        }
+        const gti::IbusData d = Ibus_rx.data();
+        for (uint8_t i = 0; i < pixeldrift::MAX_RC_CHANNELS; i++){
+            rcRaw[i] = d.ch[i];
+        }
+        rcLink.frames++;
+        rcLink.lastFrameMs = millis();
+        rcLink.anyFrame = true;
+        good = true;
+        return true;
+    }
     if (!Sbus_rx.Read()){
         return false;
     }
@@ -1006,9 +1040,13 @@ bool SerialRC_read(bool& good){
 // checksum, and the decoder only takes a frame whose checksum and channel values (500 to
 // 2500 us) are right. After lost bytes it counts the broken frame and starts again at the
 // next header or quiet gap, so it can't stay locked on the wrong byte the way SBUS could.
+// iBUS counts each burst between quiet gaps that wasn't only whole frames with a good checksum.
 uint32_t SerialRC_badFrames(){
     if (rcProtocol == pixeldrift::RC_PROTO_SANWA){
         return Ssl_rx.bad_frames();
+    }
+    if (rcProtocol == pixeldrift::RC_PROTO_IBUS){
+        return Ibus_rx.bad_frames();
     }
     return Sbus_rx.bad_frames();
 }
@@ -1150,7 +1188,7 @@ void SerialRC_resetRange(uint8_t channel) {
 }
 
 bool SerialRC_pulseValidator(uint8_t channel, unsigned long pulse) {
-    // Anything either serial receiver can send: SBUS 0..2047 (16..1968 measured), Sanwa 500..2500 us.
+    // Anything a serial receiver can send: SBUS 0..2047 (16..1968 measured), Sanwa and iBUS 500..2500 us.
     // The old 992 +/- 976 window threw away Sanwa ends above 1968 us, which moved its centre.
     (void)channel;
     return pulse >= pixeldrift::RC_CAL_MIN && pulse <= pixeldrift::RC_CAL_MAX;
@@ -1166,7 +1204,7 @@ uint16_t SerialRC_getChannelState(uint8_t channel, uint8_t positions){
     return switchPosition(SerialRC_getPulse(channel), pulseMin[channel], pulseMax[channel], positions);
 }
 
-// Throttle and steering neutral for a serial receiver (SBUS / Sanwa), learned from the first good
+// Throttle and steering neutral for a serial receiver (SBUS / Sanwa / iBUS), learned from the first good
 // frames like a PWM receiver's (see PwmChannel), so a transmitter whose sticks don't rest exactly
 // half way between the calibrated ends (trim, sub-trim, a 7:3 throttle split) still rests at 0.
 // A reading isn't trusted if it's outside the middle half of the channel's range (a stick held at
@@ -1178,7 +1216,7 @@ uint16_t SerialRC_getChannelState(uint8_t channel, uint8_t positions){
 // After a restart the car didn't ask for (a brownout, crash or watchdog, usually mid-drive with a
 // thumb on the throttle) it isn't measured at all: the saved centre is used straight away
 // (SerialRC_startNeutral()).
-const uint8_t SERIAL_LEARN_FRAMES = 40;   // about 0.3 s of SBUS frames
+const uint8_t SERIAL_LEARN_FRAMES = 40;   // about 0.3 s of SBUS or iBUS frames
 struct SerialNeutral {
     uint16_t value     = 0;       // in receiver units, as the receiver sends it; 0 until learned
     uint8_t  learnLeft = SERIAL_LEARN_FRAMES;
@@ -1335,6 +1373,7 @@ void SerialRC_remeasureNeutral(){
 // Re-measures neutral if config.json's serial ranges (rc.cal) differ from the last ones seen.
 // Call after the page changes settings.
 void SerialRC_checkRangesChanged(){
+    if (pixeldrift::config.rc.protocol != rcProtocol) return;   // for the next receiver type, after a reboot
     static uint16_t lastLow[pixeldrift::MAX_RC_CHANNELS], lastHigh[pixeldrift::MAX_RC_CHANNELS];
     static bool have = false;
     bool changed = false;
@@ -1356,8 +1395,10 @@ CarStates carStatePrev[pixeldrift::MAX_RC_CHANNELS];
 #include <driver/gpio.h>
 
 // Applies each channel's calibration (low / high reading) from config.json.
-// Safe to call again after the calibration changes.
+// Safe to call again after the calibration changes. Once the page picks another receiver type the
+// ranges are for that one, so the receiver still in use until the reboot keeps the ones it has.
 void SerialRC_SetChannelLimts(){
+    if (pixeldrift::config.rc.protocol != rcProtocol) return;
     for (uint8_t ch = 0; ch < pixeldrift::MAX_RC_CHANNELS; ch++){
         SerialRC_setRange(ch, pixeldrift::config.rc.low[ch], pixeldrift::config.rc.high[ch]);
     }

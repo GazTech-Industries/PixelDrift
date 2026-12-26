@@ -34,7 +34,7 @@ const char* const KIND_NAMES[NUM_LAMP_KINDS] = {
     "TURN_LEFT", "TURN_RIGHT", "EXHAUST", "FOGLIGHT", "OTHER", "STATUS"
 };
 const char* const OUTPUT_NAMES[NUM_LED_OUTPUTS] = { "carRgb", "underglow", "carRgbw", "spectator" };
-const char* const PROTO_NAMES[NUM_RC_PROTOCOLS] = { "SBUS", "SANWA", "PWM" };
+const char* const PROTO_NAMES[NUM_RC_PROTOCOLS] = { "SBUS", "SANWA", "PWM", "IBUS" };
 const char* const PWM_WIRE2_NAMES[NUM_PWM_WIRE2] = { "steering", "aux1" };
 const char* const LED_DRIVER_NAMES[NUM_LED_DRIVERS] = { "PixelDrift", "FastLED" };
 const char* const AUX_FN_NAMES[NUM_AUX_FUNCTIONS] = { "none", "lights", "highBeam", "underglow", "underglowHue", "spectator" };
@@ -302,6 +302,8 @@ void configDescribe(JsonObject out) {
     out["rcCalMax"]     = RC_SBUS_CAL_MAX;
     out["sanwaCalMin"]  = RC_SANWA_CAL_MIN;
     out["sanwaCalMax"]  = RC_SANWA_CAL_MAX;
+    out["ibusCalMin"]   = RC_IBUS_CAL_MIN;
+    out["ibusCalMax"]   = RC_IBUS_CAL_MAX;
     out["rcCalMinSpan"] = RC_CAL_MIN_SPAN;
     out["rcDeadbandMax"] = RC_DEADBAND_MAX;
     out["pwmCalMin"]     = RC_PWM_CAL_MIN;
@@ -441,6 +443,20 @@ void configToJson(const Config& cfg, JsonDocument& doc) {
     if (cfg.profile[0] != '\0') doc["profile"] = cfg.profile;
 }
 
+// Carries the serial ranges over when the receiver type changes to or from iBUS, whose units differ:
+// microseconds, with 1000..2000 where SBUS has 192..1792 (0.625 us a count). Left alone, SBUS sticks
+// would read as full brake and hard left in an iBUS range. Going back gives the old range again,
+// give or take a count.
+static void convertRanges(RcConfig& rc, uint8_t from, uint8_t to) {
+    if ((from == RC_PROTO_IBUS) == (to == RC_PROTO_IBUS)) return;
+    for (uint8_t i = 0; i < MAX_RC_CHANNELS; i++) {
+        for (uint16_t* v : {&rc.low[i], &rc.high[i]}) {
+            const float out = to == RC_PROTO_IBUS ? (*v - 992) * 0.625f + 1500 : (*v - 1500) * 1.6f + 992;
+            *v = out < RC_CAL_MIN ? RC_CAL_MIN : uint16_t(out + 0.5f);
+        }
+    }
+}
+
 void configFromJson(Config& cfg, JsonVariantConst root) {
     readNum(root["ledPowerPin"], cfg.ledPowerPin);
     readNum(root["maxBrightness"], cfg.maxBrightness);
@@ -509,7 +525,9 @@ void configFromJson(Config& cfg, JsonVariantConst root) {
     readNum(t["specFlashMs"], cfg.timings.specFlashMs);
 
     JsonObjectConst rc = root["rc"];
+    const uint8_t oldProtocol = cfg.rc.protocol;
     cfg.rc.protocol = lookup(PROTO_NAMES, NUM_RC_PROTOCOLS, rc["protocol"], cfg.rc.protocol);
+    convertRanges(cfg.rc, oldProtocol, cfg.rc.protocol);   // before rc.cal, which is in the new type's units
     readNum(rc["channels"], cfg.rc.channels);
     JsonArrayConst cal = rc["cal"];
     for (uint8_t i = 0; i < MAX_RC_CHANNELS && i < cal.size(); i++) {
@@ -654,6 +672,12 @@ void configValidate(Config& cfg) {
         if (!usable) {   // out of range or too little travel: back to the SBUS full range
             lo = RC_CAL_DEFAULT_LOW;
             hi = RC_CAL_DEFAULT_HIGH;
+        }
+        // iBUS sends microseconds, so a range in SBUS units (192..1792, kept from before a switch
+        // to iBUS) would put every stick off centre: use iBUS's 1000..2000 until it is learned
+        if (cfg.rc.protocol == RC_PROTO_IBUS && (lo < RC_IBUS_CAL_MIN || hi > RC_IBUS_CAL_MAX)) {
+            lo = RC_IBUS_DEFAULT_LOW;
+            hi = RC_IBUS_DEFAULT_HIGH;
         }
     }
     for (uint8_t i = 0; i < RC_PWM_INPUTS; i++) {

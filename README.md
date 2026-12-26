@@ -497,13 +497,13 @@ open. See [Underglow](#underglow).
 
 ### RC
 
-- **Receiver**: type (SBUS, Sanwa SSL, PWM) and channel count. Takes effect after a reboot.
+- **Receiver**: type (SBUS, Sanwa SSL, iBUS, PWM) and channel count. Takes effect after a reboot.
 - **Centre and deadband**: **Learn the centre at power-up** (on by default; off uses the saved centre, from v1.22.0), and the deadband for throttle and steering, 0 to 30 % of travel.
 - **Channel ranges**: live bars for each channel. **Learn ranges from the transmitter**: move every
-  stick, trigger, wheel and switch to both ends, then **Save ranges**. Works for SBUS and Sanwa
+  stick, trigger, wheel and switch to both ends, then **Save ranges**. Works for SBUS, Sanwa and iBUS
   channels and for the PWM inputs. Let go of the sticks before pressing Save: throttle and steering
   neutral are measured again as the ranges are saved (all receivers from v1.13.7; PWM only before),
-  so no reboot is needed. For SBUS and Sanwa the centre in use shows under the bars.
+  so no reboot is needed. For SBUS, Sanwa and iBUS the centre in use shows under the bars.
 - **Switches and knobs** (serial receivers with more than 3 channels, and PWM receivers): for each of
   AUX1 to AUX5 (CH4 to CH8; a PWM receiver's AUX1 and AUX2 are its CH3 and CH4), its job and number of switch positions (2 to 9, evenly spaced):
 
@@ -523,7 +523,7 @@ open. See [Underglow](#underglow).
   car with an underglow shows this card even with no aux channels, for that setting.
 - With a PWM receiver: live pulse widths in µs for all four inputs and the learned neutral for
   throttle and steering. An aux wire that isn't sending pulses shows "No signal".
-- **Reverse channels** (at the bottom): a switch for each channel (SBUS and Sanwa: CH1 to the last channel;
+- **Reverse channels** (at the bottom): a switch for each channel (SBUS, Sanwa and iBUS: CH1 to the last channel;
   PWM: CH1 to CH4), with live steering and throttle bars for serial receivers. Works
   straight away, no reboot. Saved in `config.json`, profiles and exports.
 
@@ -579,24 +579,25 @@ car restarts into it with Wi-Fi off.
 
 ## Receivers
 
-All three receiver types are built into every firmware. The RC page picks one (saved in
+All four receiver types are built into every firmware. The RC page picks one (saved in
 `config.json`, read at boot).
 
-| | SBUS | Sanwa SSL | PWM |
-|---|---|---|---|
-| Channels | 3 to 8 | 4 | Up to 4 inputs: CH1 steering, CH2 throttle, CH3 Aux 1, CH4 Aux 2 |
-| Wiring | Serial RX pin | Serial RX pin | CH1 GPIO6, CH2 GPIO5, CH3 GPIO7, CH4 RX pin (GPIO44) |
-| Signal | 100000 baud, inverted (handled in firmware, no inverter needed) | 115200 baud, not inverted | 50 Hz servo pulses |
-| Aux switches | AUX1..AUX5 = CH4..CH8 | AUX1 = CH4 | AUX1 = CH3, AUX2 = CH4 (each only while its wire sends pulses) |
-| Lost signal | No good frame for 500 ms (failsafe or lost-frame flag set) | No frame for 500 ms | No throttle pulse for 500 ms |
+| | SBUS | Sanwa SSL | iBUS (FlySky) | PWM |
+|---|---|---|---|---|
+| Channels | 3 to 8 | 4 | 3 to 8 | Up to 4 inputs: CH1 steering, CH2 throttle, CH3 Aux 1, CH4 Aux 2 |
+| Wiring | Serial RX pin | Serial RX pin | Serial RX pin (the receiver's iBUS servo port) | CH1 GPIO6, CH2 GPIO5, CH3 GPIO7, CH4 RX pin (GPIO44) |
+| Signal | 100000 baud, inverted (handled in firmware, no inverter needed) | 115200 baud, not inverted | 115200 baud, not inverted | 50 Hz servo pulses |
+| Aux switches | AUX1..AUX5 = CH4..CH8 | AUX1 = CH4 | AUX1..AUX5 = CH4..CH8 | AUX1 = CH3, AUX2 = CH4 (each only while its wire sends pulses) |
+| Lost signal | No good frame for 500 ms (failsafe or lost-frame flag set) | No frame for 500 ms | No frame for 500 ms (iBUS has no failsafe flag) | No throttle pulse for 500 ms |
 
 Channel order for serial receivers: **CH1 steering, CH2 throttle, CH3 gyro** (read, not used yet),
 then AUX1 to AUX5.
 
-All three receiver decoders are separate libraries in the GazTech Industries organisation, pulled
+All four receiver decoders are separate libraries in the GazTech Industries organisation, pulled
 in through `lib_deps` (see [Building](#building-the-firmware)):
 [SBUS_decoder](https://github.com/GazTech-Industries/SBUS_decoder),
-[Sanwa_SSL_Decoder](https://github.com/GazTech-Industries/Sanwa_SSL_Decoder) and
+[Sanwa_SSL_Decoder](https://github.com/GazTech-Industries/Sanwa_SSL_Decoder),
+[IBUS_Decoder](https://github.com/GazTech-Industries/IBUS_Decoder) and
 [RC_PWM_Decoder](https://github.com/GazTech-Industries/RC_PWM_Decoder). `main.cpp` does the
 calibration, reverse, signal-loss and filtering on top of them.
 
@@ -608,7 +609,7 @@ onto a 0x0F inside a frame after a few bytes are lost, for example while config.
 flash, and then reads the same wrong values as good frames: every channel stuck low, steering
 hard left. Default ranges are 192 to 1792 (FlySky-style SBUS); learn the real ranges on the RC page.
 
-**Serial throttle and steering neutral** (SBUS and Sanwa, from v1.13.7) is learned like a PWM
+**Serial throttle and steering neutral** (SBUS and Sanwa from v1.13.7, iBUS from v1.24.0) is learned like a PWM
 receiver's: from the first 40 good frames after power-up, and again whenever new ranges are saved
 on the RC page. Throttle and steering are measured from that neutral to each calibrated end, so a
 transmitter whose sticks don't rest exactly half way between the ends (trim, sub-trim, a 7:3
@@ -638,6 +639,17 @@ show on the RC screen as broken frames skipped (from v1.1.2; before that only SB
 Sanwa ranges can be learned anywhere in 500 to 2500 µs from v1.13.7; before that, ends above
 1968 were cut off, which also moved the centre. The default ranges are still SBUS's 192 to 1792,
 so learn the ranges after switching a car to Sanwa.
+
+**iBUS** (FlySky, from v1.24.0) uses the `gti::IbusRx` decoder (IBUS_Decoder). It has both guards:
+frames are found by the quiet gap between them, like SBUS (the receiver sends a 32-byte frame
+about every 7 ms), and a frame only counts if it starts 0x20 0x40 and its checksum is right, like
+Sanwa. Lost or garbled bytes cost one frame, which shows on the RC screen as a broken frame
+skipped. Channels are in microseconds (1000 to 2000 at normal travel, learnable anywhere in 500 to
+2500). Ranges that don't fit iBUS (such as SBUS's 192 to 1792 after switching a car over) are
+replaced by 1000 to 2000; learn the real ranges on the RC page. Use the receiver's iBUS servo
+port, not the sensor port. iBUS has no failsafe flag, so set failsafe on the transmitter (throttle
+at neutral): a receiver that stops sending when it loses the transmitter shows as signal lost, but
+one that sends failsafe positions looks like live sticks.
 
 **PWM** inputs are measured by `gti::PwmRx` (RC_PWM_Decoder, from v1.5.2; `src/rc_pwm.cpp` before
 that), timed in hardware with the ESP32-S3's MCPWM capture unit, so Wi-Fi and LED
@@ -707,7 +719,7 @@ the board's list from *Setup > LED outputs*.
 | Car strip, RGBW part | GPIO3 |
 | LED power switch | GPIO4 |
 | Spectator lights | GPIO8 |
-| SBUS / Sanwa receiver | RX (GPIO44) |
+| SBUS / Sanwa / iBUS receiver | RX (GPIO44) |
 | PWM throttle / steering / aux 1 | GPIO 5 / 6 / 7 |
 | PWM aux 2 | RX (GPIO44) |
 
@@ -868,8 +880,8 @@ pushing to `main` (the bot commit lands a few minutes after a merge). A change t
 ### Locally with PlatformIO
 
 1. Install [PlatformIO](https://platformio.org/) (VS Code extension or `pip install platformio`).
-2. The receiver libraries (SBUS, Sanwa SSL, RC PWM) are fetched from GitHub by `lib_deps` on the
-   first build, so there's nothing to clone. All three are pinned to a release tag
+2. The receiver libraries (SBUS, Sanwa SSL, iBUS, RC PWM) are fetched from GitHub by `lib_deps` on the
+   first build, so there's nothing to clone. They are pinned to a release tag
    (such as `#v1.0.1`); to take a new library version, change the tag. To work on a library and the
    firmware together, swap its `lib_deps` line for the path of your local clone (keep that change
    out of commits).
@@ -891,7 +903,7 @@ Bluetooth, mDNS) to save flash, so PlatformIO rebuilds the framework libraries: 
 takes about 15 minutes** and downloads ESP-IDF, and later builds are normal speed. CI caches the
 rebuilt framework per board, so only a run after a change to those settings (or the platform pin)
 rebuilds it; the run's Summary says which. Logging and
-assert messages are unchanged. Libraries: ArduinoJson 7, ESPAsyncWebServer 3, FastLED 3.10, and the GazTech SBUS, Sanwa SSL and RC PWM decoders.
+assert messages are unchanged. Libraries: ArduinoJson 7, ESPAsyncWebServer 3, FastLED 3.10, and the GazTech SBUS, Sanwa SSL, iBUS and RC PWM decoders.
 
 Two pre-build scripts run every build:
 
