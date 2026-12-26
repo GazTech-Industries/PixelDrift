@@ -144,7 +144,7 @@ constexpr uint8_t  NO_OUTPUT         = 0xFF;
 constexpr uint32_t LIVE_MS           = 100;    // how often /api/live sends the readings
 constexpr size_t   LIVE_MAX_WAITING  = 2;      // skip a reading while a phone is this far behind
 constexpr uint32_t LIVE_RETRY_MS     = 1000;   // the page reconnects this soon if the stream drops
-constexpr uint32_t LIVE_STUCK_MS     = 3000;   // drop the listeners if they stay behind this long
+constexpr uint32_t LIVE_STUCK_MS     = 3000;   // drop a listener that hasn't answered for this long
 constexpr uint32_t UPDATE_STALE_MS   = 15000;  // an upload that has sent nothing for this long is dropped
 
 // The access point's address. Set up like the ESCape32 Wi-Fi link: the board is the gateway and
@@ -463,9 +463,10 @@ void handleStatus(AsyncWebServerRequest* request) {
 
 // The live readings for pages listening on /api/live. Called from webLoop.
 // A phone that walks out of range, sleeps or drops the connection without closing it stops
-// taking readings, and its queue fills up. That's skipped readings for every page, so if they
-// stay behind for LIVE_STUCK_MS every listener is dropped: a page that's still open reconnects
-// a second later (and polls meanwhile), and the stale connection and its queue are freed.
+// taking readings, and its queue fills up. That's skipped readings for every page, until the TCP
+// library drops that connection after LIVE_STUCK_MS without an answer (see live.onConnect).
+// Never call live.close(): each connection it closes takes itself off the list that close() is
+// walking through, so it reads freed memory and can restart the board (ESPAsyncWebServer 3.12.1).
 void sendLive(uint32_t now) {
     if (live.count() == 0) {
         liveBehindMs = 0;
@@ -475,8 +476,7 @@ void sendLive(uint32_t now) {
         if (liveBehindMs == 0) {
             liveBehindMs = now | 1;   // never 0, which means "keeping up"
         } else if (now - liveBehindMs >= LIVE_STUCK_MS) {
-            logOut->printf("[web] /api/live: %u page(s) stopped taking readings, dropping them\n", unsigned(live.count()));
-            live.close();
+            logOut->printf("[web] /api/live: a page has stopped taking readings (%u listening)\n", unsigned(live.count()));
             liveBehindMs = 0;
         }
         return;
@@ -723,6 +723,16 @@ void handleFavicon(AsyncWebServerRequest* request) {
     sendAppFile(request, "image/x-icon", UI_FAVICON_ICO, UI_FAVICON_ICO_LEN, false);   // 16, 32 and 48 px
 }
 
+// Refuses a request sent in chunks, whose length isn't known up front. Browsers, curl and
+// tools/ota_upload.py all give a length. ESPAsyncWebServer 3.12.1 can write past the end of its
+// buffer when a chunked request's X-Expected-Entity-Length is smaller than its body. Added before
+// the API's handlers, so it's asked first.
+class ChunkedRefuser : public AsyncWebHandler {
+public:
+    bool canHandle(AsyncWebServerRequest* request) const override { return request->hasHeader("Transfer-Encoding"); }
+    void handleRequest(AsyncWebServerRequest* request) override { sendError(request, 411, "Send the request with its length"); }
+};
+
 // The DNS server: answers the car's own names and the phones' internet checks, and nothing else
 // (see dns_reply.h). Replies are built on AsyncUDP's task; apSsid doesn't change while it runs.
 void startDns() {
@@ -766,8 +776,7 @@ bool wifiButtonPressed(uint32_t now) {
 }
 
 void wifiOff(const char* why) {
-    live.close();
-    server.end();
+    server.end();   // pages still on /api/live are dropped by the TCP library (see sendLive)
     dns.close();
     WiFi.softAPdisconnect(true);
     WiFi.mode(WIFI_OFF);
@@ -911,6 +920,7 @@ void webBegin(Print& log, WebStatusFiller status, uint8_t bootButtonPin) {
     server.on("/icon-512.png", HTTP_GET | HTTP_HEAD, handleIcon512);
     server.on("/apple-touch-icon.png", HTTP_GET | HTTP_HEAD, handleAppleIcon);
     server.on("/apple-touch-icon-precomposed.png", HTTP_GET | HTTP_HEAD, handleAppleIcon);
+    server.addHandler(new ChunkedRefuser());
     server.on("/api/config", HTTP_GET, handleGetConfig);
     AsyncCallbackJsonWebHandler& post = server.on("/api/config", HTTP_POST, handlePostConfig);
     post.setMaxContentLength(MAX_POST_BYTES);
@@ -936,7 +946,10 @@ void webBegin(Print& log, WebStatusFiller status, uint8_t bootButtonPin) {
         if (!otaCanGoBack()) return sendError(r, 400, "There's no other firmware to go back to");
         queueAction(r, ACTION_ROLLBACK);
     });
-    live.onConnect([](AsyncEventSourceClient* client) { client->send("hello", nullptr, 0, LIVE_RETRY_MS); });
+    live.onConnect([](AsyncEventSourceClient* client) {
+        client->client()->setAckTimeout(LIVE_STUCK_MS);   // drop just this page if it stops answering
+        client->send("hello", nullptr, 0, LIVE_RETRY_MS);
+    });
     server.addHandler(&live);
     // Internet checks, as the ExpressLRS page answers them (see AP_IP). Windows: its check goes to
     // logout.net, so Windows sees a sign-in network with no internet. Android's /generate_204,
