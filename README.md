@@ -825,7 +825,7 @@ After a push to `main` where every board built, a bot commit puts
 the new files into the repository's **`firmware/`** folder:
 
 ```
-firmware/<board>/pixeldrift-<board>-v<version>.bin          app only (OTA, or flash at 0x10000)
+firmware/<board>/pixeldrift-<board>-v<version>.bin          app only (update over Wi-Fi)
 firmware/<board>/pixeldrift-<board>-v<version>-factory.bin  full image (flash at 0x0)
 firmware/README.md, firmware/VERSION
 ```
@@ -839,7 +839,7 @@ pushing to `main` (the bot commit lands a few minutes after a merge). A change t
 1. Install [PlatformIO](https://platformio.org/) (VS Code extension or `pip install platformio`).
 2. The receiver libraries (SBUS, Sanwa SSL, RC PWM) are fetched from GitHub by `lib_deps` on the
    first build, so there's nothing to clone. All three are pinned to a release tag
-   (`#v1.0.0`); to take a new library version, change the tag. To work on a library and the
+   (such as `#v1.0.1`); to take a new library version, change the tag. To work on a library and the
    firmware together, swap its `lib_deps` line for the path of your local clone (keep that change
    out of commits).
 3. Build and upload from the repository root:
@@ -893,7 +893,7 @@ Every release's files are also on the repository's
 | File | What it is | Use it for |
 |---|---|---|
 | `firmware-factory.bin` (`...-factory.bin` in `firmware/`) | Bootloader, partition table, OTA selector and app in one | First install over USB, at **0x0** |
-| `firmware.bin` (`...-v<version>.bin` in `firmware/`) | The app only | Updates over Wi-Fi, or USB at **0x10000** |
+| `firmware.bin` (`...-v<version>.bin` in `firmware/`) | The app only | Updates over Wi-Fi |
 
 Pick the file for your board: the Wi-Fi updater refuses firmware built for the other board (SuperMini
 or PixelDrift PCB).
@@ -914,11 +914,13 @@ port, add `firmware-factory.bin` at address **0x0**, **Program**. Press RESET af
 
 ```sh
 esptool --chip esp32s3 write-flash 0x0 pixeldrift-esp32s3_supermini-v1.20.2-factory.bin
-# app only, keeping the bootloader and partition table:
+# app only, keeping the NVS area too. The first line makes the car start the slot you write; without it,
+# a car that was updated over Wi-Fi can go on running the firmware in its other slot:
+esptool --chip esp32s3 erase-region 0xe000 0x2000
 esptool --chip esp32s3 write-flash 0x10000 pixeldrift-esp32s3_supermini-v1.20.2.bin
 ```
 
-(Older esptool versions spell it `esptool.py ... write_flash`.)
+(Older esptool versions spell them `esptool.py ... write_flash` and `erase_region`.)
 
 **With PlatformIO**: `pio run -e <board> -t upload` writes all the parts.
 
@@ -1008,10 +1010,10 @@ be read is renamed `/config.bad.json` and replaced with the defaults. Profiles a
 Top-level keys: `ledPowerPin`, `maxBrightness`, `underglowMaxBrightness`, `outputs`
 (`carRgb`, `underglow`, `carRgbw`, `spectator`: `pin`, `chip`, `order`, `count`), `colours`
 (`[h, s, v]` per slot), `lamps` (`name`, `type`, `run`, `fn`, `dark`, optional `pos`), `features`,
-`timings`, `rc` (`protocol`, `channels`, `cal`, `pwmCal`, `deadband`, `reverse`, `aux`), `underglow`
+`timings`, `rc` (`protocol`, `channels`, `cal`, `pwmCal`, `pwmWire2`, `deadband`, `reverse`, `aux`), `underglow`
 (`switch`: the effect for positions 1 to 9, `noSwitch`, `brightness`, `speed`, `knob`: `hue` or `brightness`), `wifi` (`suffix`,
 `password`, `apWindowS`; an older `ssid` is read once and turned into `suffix`), `page` (`menu`), `power`,
-`statusLed` (`brightness`), `onboardLed` (`status`, `order`; kept with the board), `ledDriver` and `profile`. The *Advanced* card shows the whole file.
+`battery` (`cutoff`, `cells`, `cellCutoffMv`, `cal`; kept with the board), `statusLed` (`brightness`), `onboardLed` (`status`, `order`; kept with the board), `ledDriver` and `profile`. The *Advanced* card shows the whole file.
 
 The page talks to the car over a small JSON API (documented at the top of `src/web.cpp`):
 

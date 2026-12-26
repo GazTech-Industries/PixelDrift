@@ -16,7 +16,7 @@
 # new .bin files into firmware/<board>/ on main.
 #
 # Downloads: open the run in the Actions tab and scroll to "Artifacts". Each board has a zip with
-#   firmware.bin          the app only: flash at 0x10000, or upload it on the car's update page (OTA)
+#   firmware.bin          the app only: upload it on the car's update page (OTA)
 #   firmware-factory.bin  everything in one file: flash at 0x0 (e.g. esptool or a web flasher)
 #   bootloader.bin, partitions.bin, boot_app0.bin  the separate parts, if you'd rather flash those
 #   firmware-info.json    which board and version the files are (used by the publish job)

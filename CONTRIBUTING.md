@@ -38,8 +38,8 @@ Actions, on pull requests and on pushes to `main` and `dev-*` branches (except c
 Markdown files), and by hand from the Actions tab. A PR shows one check per board. No laptop is needed to check that a change compiles.
 
 - **Download a build:** open the run (Actions tab, or the PR's checks > Details > Summary) and scroll
-  to *Artifacts*. Each board's zip has `firmware.bin` (the app: flash at `0x10000` or upload over
-  OTA), `firmware-factory.bin` (everything in one file: flash at `0x0`), and the separate
+  to *Artifacts*. Each board's zip has `firmware.bin` (the app: upload it over
+  Wi-Fi), `firmware-factory.bin` (everything in one file: flash at `0x0`), and the separate
   `bootloader.bin`, `partitions.bin` and `boot_app0.bin`. They're kept for 30 days.
 - **`firmware/` folder:** after each push to `main` (a merged PR, or a direct push) that builds
   cleanly, a bot commit puts each board's new app and full image
