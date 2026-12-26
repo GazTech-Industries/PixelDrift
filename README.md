@@ -48,7 +48,7 @@ each type as it likes (up to 64 lamps).
 | Brake light | Braking |
 | Reverse light | Reversing; can flash with the hazards |
 | Turn left / Turn right | Steering past 30° that way (with Turn signals on); can flash with the hazards |
-| Exhaust | Turbo: a random flame flicker around the Exhaust colour |
+| Exhaust | Turbo: a random flame flicker around the Exhaust colour's hue, brighter with more throttle (Exhaust brightness 0: no flame) |
 | Fog light | Not used yet |
 | Other | Running and Dark colours only (side markers, spare LEDs) |
 | Status LED | Shows how the controller is doing instead of its colours (see *Status LED* below) |
