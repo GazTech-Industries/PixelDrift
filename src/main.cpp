@@ -338,7 +338,7 @@ A PWM receiver has up to 4 wires: CH1 steering on GPIO 6, CH2 throttle on GPIO 5
 GPIO 7 and CH4 Aux 2 on the RX pin (GPIO44) (on the SuperMini; see RC_INPUT_PINS for the others).
 GPIO 5, 6 and 7 can't drive LEDs while config.json picks a PWM receiver. Aux 1 and Aux 2 do the
 AUX1 / AUX2 jobs below, set on the RC screen like SBUS.
-The PixelDrift PCB has two PWM wires: throttle on RX (GPIO44), always, and a second wire (GPIO1) that
+The PixelDrift PCB has two PWM wires: throttle on RX1 (GPIO44), always, and a second wire, RX2 (GPIO1), that
 the RC screen sets to steering or Aux 1 (config.json rc.pwmWire2; PWM_WIRE2 below is the default).
 */
 // #define RC_PWM
@@ -550,8 +550,8 @@ uint16_t specLedCount = 0;
         // Two PWM wires: throttle on RX, always, and a second wire that config.json's rc.pwmWire2
         // makes steering or Aux 1 (see RC_INPUT_PINS)
         #define PWM_TWO_WIRES
-        constexpr uint8_t THROTTLE_RC_PIN = 44;
-        constexpr uint8_t SECOND_RC_PIN   = 1;    // PWM2 on the relay v2 board (GPIO6 is not connected)
+        constexpr uint8_t THROTTLE_RC_PIN = 44;   // RX1 on J18, also the serial receivers' input
+        constexpr uint8_t SECOND_RC_PIN   = 1;    // RX2 on J18 (net PWM2; GPIO6 is not connected)
     #endif    
 #endif
 
@@ -598,8 +598,14 @@ uint16_t specLedCount = 0;
                                   X(8, "") X(9, "") X(10, "") X(11, "") X(12, "") X(13, "")
     #elif defined (BOARD_PIXELDRIVT_REV_1_0)
         // Only GPIO2 to 5 reach the LED socket (J17), through the 5 V buffer, so an output can be
-        // swapped onto another J17 data pin but nowhere else. Named after the J17 pin on the page.
-        #define BOARD_LED_PINS(X) X(2, "J17 pin 3") X(3, "J17 pin 4") X(4, "J17 pin 5") X(5, "J17 pin 8")
+        // swapped onto another J17 data pin but nowhere else. Named on the page after the J17 pin and
+        // the label printed on the back of the board.
+        #define BOARD_LED_PINS(X) X(2, "J17 pin 3, RGB") X(3, "J17 pin 4, RGBW") \
+                                  X(4, "J17 pin 5, SPEC") X(5, "J17 pin 8, UG")
+        // These pins only go to the LED buffer (U8), whose inputs have no pull-down on the board, so
+        // setup() drives them all low first and the battery cutoff holds them all low. Not for boards
+        // where a receiver can be wired to one of the pins.
+        #define LED_PINS_ONLY_DRIVE_LEDS
     #endif
 #endif
 #if !defined(BOARD_LED_PINS)
@@ -647,7 +653,7 @@ bool pageShowingLeds = false;
 #elif defined (BOARD_ESP32_S3_SUPER_MINI)
     static const char* const RC_INPUT_PIN_LABELS[] = { "GPIO5", "GPIO6", "GPIO7", "RX (GPIO44)" };
 #elif defined (BOARD_PIXELDRIVT_REV_1_0)    
-    static const char* const RC_INPUT_PIN_LABELS[] = { "PWM1 / RX (GPIO44)", "PWM2 (GPIO1)" };
+    static const char* const RC_INPUT_PIN_LABELS[] = { "RX1 (GPIO44)", "RX2 (GPIO1)" };   // as printed by J18
 #else
     #error "No RC input pin labels for this board"
 #endif
@@ -3427,6 +3433,14 @@ static void onboardLedNow(CRGB c){
         delay(200);
     }
     delay(20);   // the last frames out and latched (a frame of 300 LEDs takes ~9 ms)
+    #if defined (LED_PINS_ONLY_DRIVE_LEDS)
+        // Held low through the sleep: every LED data line (the ones no output uses would float too, with
+        // the LEDs still on 5 V), the board's RGB LED and the LED power switch (off)
+        uint8_t pins[sizeof(BOARD_LED_PIN_LIST) + 2];
+        memcpy(pins, BOARD_LED_PIN_LIST, sizeof(BOARD_LED_PIN_LIST));
+        pins[sizeof(BOARD_LED_PIN_LIST)] = ONBOARD_RGB_PIN;
+        pins[sizeof(BOARD_LED_PIN_LIST) + 1] = ledPowerPin;
+    #else
     // Held low through the sleep: every LED data line, the board's RGB LED and the LED power switch (off)
     uint8_t pins[pixeldrift::NUM_LED_OUTPUTS + 2];
     for (uint8_t i = 0; i < pixeldrift::NUM_LED_OUTPUTS; i++){
@@ -3434,6 +3448,7 @@ static void onboardLedNow(CRGB c){
     }
     pins[pixeldrift::NUM_LED_OUTPUTS] = ONBOARD_RGB_PIN;
     pins[pixeldrift::NUM_LED_OUTPUTS + 1] = ledPowerPin;
+    #endif
     pixeldrift::batterySleepForever(pins, sizeof pins);
 }
 #endif
@@ -3445,6 +3460,14 @@ void setup(){
         digitalWrite(LEDPWRPIN, LOW);
     }
     
+    #if defined (LED_PINS_ONLY_DRIVE_LEDS)
+        // Every LED data line low, used or not, so no strip can pick up noise as colours while the car
+        // starts, or for good on an output with no LEDs or no pin (Unassigned)
+        for (uint8_t pin : BOARD_LED_PIN_LIST){
+            pinMode(pin, OUTPUT);
+            digitalWrite(pin, LOW);
+        }
+    #endif
     // delay(1000);
     delay(500);
 
