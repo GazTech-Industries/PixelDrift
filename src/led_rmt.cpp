@@ -34,7 +34,7 @@ constexpr uint8_t  NUM_SLOTS      = 2;
 constexpr uint8_t  NO_STRIP       = 0xFF;
 constexpr uint8_t  NO_PIN         = 0xFF;
 constexpr uint16_t WORDS_PER_BLOCK = 48;     // RMT memory block size on the S3, in 32-bit symbols
-constexpr uint32_t GUARD_BITS     = 6;       // end the frame if the hardware is fewer bits than this from the end of the data
+constexpr uint32_t START_BITS     = 2;       // allowance for the hardware starting a little after startAt, in bits
 constexpr uint32_t STUCK_MS       = 100;     // a strip that hasn't finished by then resets the driver
 constexpr uint32_t RMT_TICK_HZ    = 80000000; // RMT clock: APB, 80 MHz, divider 1 (12.5 ns per tick)
 
@@ -58,7 +58,6 @@ struct Strip {
     uint8_t   pin;
     uint32_t  bit0, bit1;        // the RMT symbol for a 0 bit and a 1 bit
     uint32_t  cyclesPerBit;      // CPU cycles one bit takes on the wire
-    uint32_t  guardCycles;       // GUARD_BITS of those
     uint32_t  resetCycles;       // the low time between frames, in CPU cycles
     uint32_t  sendBytes;         // bytes in the frame being sent
     volatile uint8_t  state;
@@ -74,12 +73,13 @@ struct Slot {
     volatile uint32_t* mem;
     uint8_t   strip;             // the strip it's sending, or NO_STRIP
     uint8_t   pin;               // the GPIO its output is routed to, or NO_PIN
-    uint16_t  wpos;              // next word to write in its memory
-    bool      ended;             // the end marker is written
+    uint16_t  wpos;              // next word to write in its memory (it holds an end marker until then)
+    bool      ended;             // every LED is written, so the end marker is the real one
     bool      timed;             // startAt was taken on the interrupt's core
     uint32_t  byteIdx;           // next byte of the strip to write
     uint32_t  written;           // symbols written this frame
-    uint32_t  sentLow;           // symbols surely sent: lim per threshold interrupt
+    uint32_t  sentLow;           // symbols surely sent
+    uint32_t  counted;           // the same, from the threshold interrupts alone: lim for each
     uint32_t  startAt;           // CPU cycle count at the start
 };
 
@@ -90,8 +90,8 @@ uint8_t stripCount = 0;
 // lets a transmit channel borrow the receive channels' memory). Channels 1 and 2 can't be used
 // then, which is how RMT4 limited the number of strips sent at once.
 Slot slots[NUM_SLOTS] = {
-    {0, 3, 3 * WORDS_PER_BLOCK, 24, nullptr, NO_STRIP, NO_PIN, 0, false, false, 0, 0, 0, 0},
-    {3, 5, 5 * WORDS_PER_BLOCK, 48, nullptr, NO_STRIP, NO_PIN, 0, false, false, 0, 0, 0, 0},
+    {0, 3, 3 * WORDS_PER_BLOCK, 24, nullptr, NO_STRIP, NO_PIN, 0, false, false, 0, 0, 0, 0, 0},
+    {3, 5, 5 * WORDS_PER_BLOCK, 48, nullptr, NO_STRIP, NO_PIN, 0, false, false, 0, 0, 0, 0, 0},
 };
 
 // Strips waiting for a free slot, oldest first
@@ -154,39 +154,43 @@ inline void IRAM_ATTR intClear(uint32_t mask)   { RMT.int_clr.val = mask; }
 
 // ---- Filling a slot's memory ----
 
-// One byte, most significant bit first, at the slot's write position (wrapping round)
-inline void IRAM_ATTR putByte(Slot& s, const Strip& st, uint8_t v) {
+// One byte, most significant bit first, at the slot's write position (wrapping round). The word at
+// `hold` is skipped: fillSlot() writes that one last.
+inline void IRAM_ATTR putByte(Slot& s, const Strip& st, uint8_t v, uint16_t hold) {
     volatile uint32_t* const mem = s.mem;
     const uint16_t n = s.words;
     uint16_t w = s.wpos;
     for (uint8_t m = 0x80; m != 0; m >>= 1) {
-        mem[w] = (v & m) ? st.bit1 : st.bit0;
+        if (w != hold) mem[w] = (v & m) ? st.bit1 : st.bit0;
         if (++w == n) w = 0;
     }
     s.wpos = w;
 }
 
-// The end marker: a symbol with zero length stops the channel (and raises its done interrupt)
-inline void IRAM_ATTR putEnd(Slot& s) {
-    s.mem[s.wpos] = 0;
-    s.ended = true;
-    intDisable(evThres(s.ch));
-}
-
-// Writes as many whole LEDs as fit in the memory the hardware has surely finished with, then the
-// end marker once every LED is written. Whole LEDs only, so a frame can only ever end between LEDs.
+// Writes as many whole LEDs as fit in the memory the hardware has surely finished with, then an end
+// marker (a symbol with zero length, which stops the channel and raises its done interrupt). So the
+// data always has an end marker after it: if the next refill is late, the hardware stops there, on a
+// whole LED, instead of running on into old data. The marker from the last fill is where these LEDs
+// start, and it's replaced last, once everything after it is in place.
 void IRAM_ATTR fillSlot(Slot& s, const Strip& st) {
-    uint32_t room = s.words - (s.written - s.sentLow);
+    uint32_t room = s.words - 1u - (s.written - s.sentLow);   // one word is kept for the end marker
     const uint32_t ledBits = uint32_t(st.bytesPerLed) * 8u;
-    while (s.byteIdx < st.sendBytes && room >= ledBits) {
-        for (uint8_t b = 0; b < st.bytesPerLed; b++) {
-            putByte(s, st, st.data[s.byteIdx++]);
+    if (s.byteIdx < st.sendBytes && room >= ledBits) {
+        const uint16_t start = s.wpos;
+        const uint32_t first = (st.data[s.byteIdx] & 0x80) ? st.bit1 : st.bit0;
+        while (s.byteIdx < st.sendBytes && room >= ledBits) {
+            for (uint8_t b = 0; b < st.bytesPerLed; b++) {
+                putByte(s, st, st.data[s.byteIdx++], start);
+            }
+            s.written += ledBits;
+            room -= ledBits;
         }
-        s.written += ledBits;
-        room -= ledBits;
+        s.mem[s.wpos] = 0;
+        s.mem[start] = first;
     }
-    if (s.byteIdx >= st.sendBytes && !s.ended && room >= 1) {
-        putEnd(s);
+    if (s.byteIdx >= st.sendBytes && !s.ended) {
+        s.ended = true;
+        intDisable(evThres(s.ch));
     }
 }
 
@@ -212,6 +216,7 @@ void IRAM_ATTR startOnSlot(Slot& s, uint8_t id, bool onIrqCore) {
     s.byteIdx = 0;
     s.written = 0;
     s.sentLow = 0;
+    s.counted = 0;
     s.ended = false;
     s.timed = onIrqCore;
     fillSlot(s, st);
@@ -266,42 +271,41 @@ void IRAM_ATTR rmtIsr(void*) {
             continue;
         }
 
-        if ((status & evThres(ch)) && !s.ended) {
-            s.sentLow += s.lim;
-            // How long until the hardware reaches the end of the data written so far
-            bool behind = s.sentLow >= s.written;
-            uint32_t slack = 0;
-            if (!behind) {
-                if (s.timed) {
-                    const uint32_t elapsed = now - s.startAt;
-                    const uint32_t endAt = s.written * st.cyclesPerBit;
-                    if (elapsed >= endAt) behind = true;
-                    else slack = endAt - elapsed;
-                } else {
-                    slack = (s.written - s.sentLow) * st.cyclesPerBit;
-                }
-            }
-            if (behind) {
-                // Too late: it's already sending whatever was left in its memory. Stop it now.
-                counters.stale = counters.stale + 1;
-                stopSlot(s);
-                finishSlot(s, now);
-                continue;
-            }
-            if (slack < counters.minSlackCycles) counters.minSlackCycles = slack;
-            if (slack < st.guardCycles) {
-                // Nearly too late: end the frame after the last whole LED written. The LEDs
-                // after it keep last frame's colours, instead of getting old data.
-                counters.cut = counters.cut + 1;
-                putEnd(s);
-            } else {
-                fillSlot(s, st);
-            }
+        if (status & evDone(ch)) {
+            // Stopped at the end marker. If there were LEDs still to write, the refill was too late:
+            // the LEDs not sent keep last frame's colours.
+            if (!s.ended) counters.cut = counters.cut + 1;
+            finishSlot(s, now);
+            continue;
         }
 
-        if (status & evDone(ch)) {
-            if (!s.ended) counters.stale = counters.stale + 1;   // it stopped on an old end marker
-            finishSlot(s, now);
+        if ((status & evThres(ch)) && !s.ended) {
+            // Symbols sent: at least lim per threshold interrupt. If this one was held up, several
+            // thresholds went by and only one counts, so the clock says how far it really is.
+            s.counted += s.lim;
+            if (s.counted > s.sentLow) s.sentLow = s.counted;
+            uint32_t slack;   // how long until the hardware reaches the end marker
+            if (s.timed) {
+                const uint32_t elapsed = now - s.startAt;
+                const uint32_t endAt = s.written * st.cyclesPerBit;
+                slack = elapsed < endAt ? endAt - elapsed : 0;
+                if (elapsed > endAt + s.words * st.cyclesPerBit) {
+                    // It should have stopped long ago, so it missed the marker and is going round
+                    // its memory. Stop it now. (Not expected: the marker is always there.)
+                    counters.stale = counters.stale + 1;
+                    stopSlot(s);
+                    finishSlot(s, now);
+                    continue;
+                }
+                uint32_t sent = elapsed / st.cyclesPerBit;
+                sent = sent > START_BITS ? sent - START_BITS : 0;
+                if (sent > s.sentLow) s.sentLow = sent;
+            } else {
+                slack = s.written > s.sentLow ? (s.written - s.sentLow) * st.cyclesPerBit : 0;
+            }
+            if (s.sentLow > s.written) s.sentLow = s.written;
+            if (slack < counters.minSlackCycles) counters.minSlackCycles = slack;
+            fillSlot(s, st);
         }
     }
     portEXIT_CRITICAL_ISR(&lock);
@@ -426,7 +430,6 @@ int ledRmtAddStrip(uint8_t pin, uint16_t ledCount, uint8_t bytesPerLed,
     st.bit1 = (hi1 & 0x7FFF) | (1u << 15) | ((lo1 & 0x7FFF) << 16);
     const uint32_t ticksPerBit = hi0 + lo0;   // the same for a 1 (FastLED's timings are built that way)
     st.cyclesPerBit = (ticksPerBit * cpuMhz + 40u) / 80u;
-    st.guardCycles = GUARD_BITS * st.cyclesPerBit;
     st.resetCycles = uint32_t(resetUs) * cpuMhz;
     st.sendBytes = 0;
     st.state = STRIP_IDLE;
