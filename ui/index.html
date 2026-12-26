@@ -2771,13 +2771,13 @@ function showSsid(ssid) {
 }
 
 // The pill under "Config mode": green once the car has every change saved, orange while one is
-// on its way or waiting to be written to the car's memory
+// on its way or waiting to be written to the car's memory ("Not saved" if the car couldn't write it)
 function showSaveState() {
   const saving = !!(sending || queued || st && st.unsaved);
   const p = $("savePill");
   p.hidden = finished || !st || !$("offline").hidden && !saving;
   p.className = "pill " + (saving ? "saving" : "saved");
-  p.lastChild.textContent = saving ? "Saving…" : "Saved";
+  p.lastChild.textContent = !saving ? "Saved" : st && st.saveFailed ? "Not saved" : "Saving…";
 }
 
 // ---------- live status ----------

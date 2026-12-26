@@ -451,7 +451,9 @@ default, or the top: *Setup > This page*).
 Every screen has the PixelDrift banner at the top: the logo with the end of the car's Wi-Fi name
 after "Drift" in the same blue letters (`PixelDrift-1A2B`, `PixelDrift-Dev1`), the loaded profile's
 name under it, and on the right a **Config mode** pill with a **Saved** (green) or **Saving…**
-(orange) pill underneath. (From v1.4.0; any 4-character end from v1.5.0.)
+(orange) pill underneath. (From v1.4.0; any 4-character end from v1.5.0.) **Not saved** means the car
+couldn't write the change to its memory: it's in use now, but a power-off loses it. The car tries again
+every 30 seconds.
 
 ### Status
 
@@ -1074,6 +1076,9 @@ The page talks to the car over a small JSON API (documented at the top of `src/w
 | `POST /api/exit`, `/api/reboot`, `/api/reset` | Done, reboot, factory reset |
 | `POST /api/restarts` | Clear the count of restarts the car didn't ask for (`unexpectedRestarts` in `/api/status`, v1.22.0+) |
 | `GET /api/update`, `POST /api/update`, `POST /api/rollback` | Firmware update over Wi-Fi (v0.9.0+) |
+
+Done, reboot, factory reset and the firmware calls only work from the car's own page or from a tool such
+as `curl`: a request sent by a page from another web site gets a 403.
 
 ---
 
