@@ -139,9 +139,15 @@ More in [Installing and updating firmware](#installing-and-updating-firmware).
 3. The **welcome page** shows the build version, **Load and drive** buttons for the two profiles used
    last, and **Settings**. Tap **Settings**.
 
-If nobody joins within the 2 minutes, Wi-Fi turns off until the next power-up. Once a phone has
+If nobody joins within the 2 minutes, Wi-Fi turns off. Once a phone has
 joined, Wi-Fi stays on (and the lights keep running from the receiver) until you press **Done**,
 use a profile button on the welcome page, or power off. There is no idle timeout.
+
+**Turning Wi-Fi back on**: while Wi-Fi is off, press the board's **BOOT** button (GPIO0 on the
+ESP32-S3 boards; from v1.21.0). The access point opens again just as at power-up, for the same
+*Seconds to join*, and the status LED breathes blue. The button does nothing while Wi-Fi is on, and
+it isn't read at power-up: holding BOOT while powering up still puts the ESP32 in its USB download
+mode, as it always has, and a button held since power-up only counts once it has been let go.
 
 ### 5. Test the lamps 
   The status page will show you where each lamp is currently placed on the body. 
@@ -1058,7 +1064,7 @@ The serial log runs at 115200 baud over the board's USB port.
 
 | Problem | Try |
 |---|---|
-| Can't see the car's Wi-Fi | Look for PixelDrift-XXXX. Join within the window (2 min by default) after power-up; power-cycle to reopen it |
+| Can't see the car's Wi-Fi | Look for PixelDrift-XXXX. Join within the window (2 min by default) after power-up; press BOOT on the board (or power-cycle) to reopen it. |
 | Phone joins but the page won't load | Go to http://192.168.4.1 (not https). Accept "stay connected without internet"; turn mobile data off briefly |
 | Laptop loses web pages while on the car's Wi-Fi as well as its own | Firmware 1.12.2 or later fixes this (the car's DNS only answers its own names). After updating, run `ipconfig /flushdns` once to clear names Windows cached as 192.168.4.1 |
 | Page stalls on a phone | `tools/web_check.py` (from a laptop on the car's Wi-Fi) times the car's replies. If it runs clean, the issue is the phone's connection |
