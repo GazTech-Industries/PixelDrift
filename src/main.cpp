@@ -10,7 +10,7 @@
 // The build date comes from tools/build_date.py at build time.
 #define VERSION_MAJOR 1
 #define VERSION_MINOR 24
-#define VERSION_FIX 20
+#define VERSION_FIX 21
 
 #include <Arduino.h>
 #define FASTLED_INTERNAL //Supress FastLED pragma warning
@@ -879,7 +879,10 @@ void LEDpwr(uint8_t state){
 // Which position a multi-position switch is in: 0 at the calibrated low end (lo), positions-1 at
 // the high end (hi), rounding to the nearest position in between. Works for any switch from 2 to
 // 9 positions, as long as its positions are evenly spaced. Used for serial and PWM receivers.
-uint16_t switchPosition(uint16_t pulse, uint16_t lo, uint16_t hi, uint8_t positions){
+// A reading can sit right on the edge between two positions (a 3-position switch in the middle, set as
+// 2 positions) and jitter across it. So once it's in the higher one (last), it stays there until it's a
+// tenth of a step under the edge.
+uint16_t switchPosition(uint16_t pulse, uint16_t lo, uint16_t hi, uint8_t positions, uint16_t last){
     if (positions < 2 || hi <= lo || pulse <= lo){
         return 0;
     }
@@ -887,7 +890,12 @@ uint16_t switchPosition(uint16_t pulse, uint16_t lo, uint16_t hi, uint8_t positi
         return positions - 1;
     }
     const uint32_t span = hi - lo;
-    return ((uint32_t)(pulse - lo) * (positions - 1) + span / 2) / span;
+    const uint32_t steps = (uint32_t)(pulse - lo) * (positions - 1) + span / 2;
+    const uint16_t pos = steps / span;
+    if (last > pos && last < positions){
+        return (steps + span / 10) / span;
+    }
+    return pos;
 }
 
 // All three serial decoders are built in, on the same port. Only the one config.json picks is
@@ -1207,8 +1215,8 @@ long SerialRC_remap(uint8_t channel, long pulse, long outMin, long outMax){
     return ::map(pulse, pulseMin[channel], pulseMax[channel], outMin, outMax);
 };
 
-uint16_t SerialRC_getChannelState(uint8_t channel, uint8_t positions){
-    return switchPosition(SerialRC_getPulse(channel), pulseMin[channel], pulseMax[channel], positions);
+uint16_t SerialRC_getChannelState(uint8_t channel, uint8_t positions, uint16_t last){
+    return switchPosition(SerialRC_getPulse(channel), pulseMin[channel], pulseMax[channel], positions, last);
 }
 
 // Throttle and steering neutral for a serial receiver (SBUS / Sanwa / iBUS), learned from the first good
@@ -1641,7 +1649,7 @@ uint16_t PwmRC_auxValue(uint8_t k){
     if (aux.function == pixeldrift::AUX_FN_UNDERGLOW_HUE){
         return hi > lo ? (uint32_t)(us - lo) * 255 / (hi - lo) : 0;   // a knob: 0..255
     }
-    return switchPosition(us, lo, hi, aux.positions);
+    return switchPosition(us, lo, hi, aux.positions, auxVal[k]);
 }
 
 // Measures throttle and steering neutral again from the next PWM_LEARN_PULSES pulses (about half
@@ -2012,7 +2020,7 @@ void updateSerialRcValues(){
                     const uint8_t ch = RC_FIRST_AUX_CH + i;
                     auxVal[i] = (aux.function == pixeldrift::AUX_FN_UNDERGLOW_HUE)
                               ? SerialRC_map(ch, 0, 255)                     // a knob: 0..255
-                              : SerialRC_getChannelState(ch, aux.positions); // a switch: its position
+                              : SerialRC_getChannelState(ch, aux.positions, auxVal[i]); // a switch: its position
                 }
             }
         #endif
