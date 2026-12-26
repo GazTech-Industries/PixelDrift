@@ -9,8 +9,8 @@
 //   MAJOR a breaking change, e.g. old config.json or profiles no longer load (MINOR and FIX go to 0)
 // The build date comes from tools/build_date.py at build time.
 #define VERSION_MAJOR 1
-#define VERSION_MINOR 20
-#define VERSION_FIX 2
+#define VERSION_MINOR 24
+#define VERSION_FIX 21
 
 #include <Arduino.h>
 #define FASTLED_INTERNAL //Supress FastLED pragma warning
