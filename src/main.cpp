@@ -9,8 +9,8 @@
 //   MAJOR a breaking change, e.g. old config.json or profiles no longer load (MINOR and FIX go to 0)
 // The build date comes from tools/build_date.py at build time.
 #define VERSION_MAJOR 1
-#define VERSION_MINOR 20
-#define VERSION_FIX 2
+#define VERSION_MINOR 24
+#define VERSION_FIX 19
 
 #include <Arduino.h>
 #define FASTLED_INTERNAL //Supress FastLED pragma warning
@@ -2409,6 +2409,19 @@ void serviceSpectatorLights(bool lightsOn){
     fill_solid(specleds, lit, colour);
 }
 
+// With the lights off: true while a car lamp should still show, so the LED power has to stay on. That's a
+// turn signal (its dark half too, so the power doesn't switch with every flash) or a Dark colour that isn't off.
+bool darkLampShowing(){
+    for (uint16_t i = 0; i < carLedCount; i++){
+        const uint8_t kind = carLamp(i).kind;
+        if (carleds[i] || (kind == TURN_LEFT && carState[STEERING] == TURNING_LEFT) ||
+            (kind == TURN_RIGHT && carState[STEERING] == TURNING_RIGHT)){
+            return true;
+        }
+    }
+    return false;
+}
+
 void serviceSignalLamps(){
     if (mainLightsOn()){
         LEDpwr(ON);
@@ -2428,9 +2441,6 @@ void serviceSignalLamps(){
     }
     else{
         initDarkMode();
-        if (readyforpwroff) {
-            LEDpwr(OFF);
-        }
     }
     // Dark whenever the main lights are off, or the spectator switch (if one is mapped) is off
     serviceSpectatorLights(mainLightsOn() && (!auxFn.spectatorFitted || auxFn.spectator == ON));
@@ -2438,6 +2448,9 @@ void serviceSignalLamps(){
     // While the hazards flash the turn signals, they win over the steering.
     if (!hazardsOnTurnSignals()){
         serviceSteeringSignalLamps();
+    }
+    if (readyforpwroff) {   // the lights are off and have faded out
+        LEDpwr(darkLampShowing() ? ON : OFF);
     }
 };
 
