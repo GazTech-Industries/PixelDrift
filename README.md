@@ -674,7 +674,7 @@ with MCPWM capture (three in group 0, the fourth in group 1); that hardware is s
 peripheral the LED outputs use, so the two don't share anything.
 
 On the **PixelDrift PCB** (`pixeldrift_rev-1_0` build, from v1.17.0) a PWM receiver has **two
-wires**: throttle on PWM1, the RX pin (GPIO44), always, and a second wire on PWM2 (GPIO1). The RC
+wires**: throttle on RX1 (J18 pin 2, GPIO44), always, and a second wire on RX2 (J18 pin 3, GPIO1). The RC
 page's "Second wire" list makes that wire steering (the default) or Aux 1, saved as `rc.pwmWire2` (`"steering"` or
 `"aux1"`) and applied straight away, no reboot. With Aux 1 the car has no steering input (it reads
 straight, so no turn signals from steering); with steering there's no aux switch, so the lights follow
@@ -730,15 +730,16 @@ LED: see *Status LED*).
 **PixelDrift PCB rev 1.0** (env `pixeldrift_rev-1_0`, a SuperMini on the carrier board, see
 [PixelDrift PCB rev 1.0](#pixeldrift-pcb-rev-10)): the four LED
 outputs go through the board's 5 V buffer to the 8-pin LED socket J17, so the page offers only those
-four pins, named after their J17 pin. Swap outputs between them if the wiring needs it. There's no
-LED power switch on this board.
+four pins, named after their J17 pin and the label on the back of the board. Swap outputs between them
+if the wiring needs it. There's no LED power switch on this board. SBUS and Sanwa receivers go on RX1
+(J18 pin 2, GPIO44), with their ground on J18 pin 1.
 
 | Function | Pin |
 |---|---|
-| Car strip, RGB part | J17 pin 3 (GPIO2) |
-| Car strip, RGBW part | J17 pin 4 (GPIO3) |
-| Spectator lights | J17 pin 5 (GPIO4) |
-| Underglow | J17 pin 8 (GPIO5) |
+| Car strip, RGB part | J17 pin 3, RGB (GPIO2) |
+| Car strip, RGBW part | J17 pin 4, RGBW (GPIO3) |
+| Spectator lights | J17 pin 5, SPEC (GPIO4) |
+| Underglow | J17 pin 8, UG (GPIO5) |
 
 ### LED outputs
 
