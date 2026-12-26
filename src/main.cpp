@@ -2157,6 +2157,9 @@ void applyHeadlightFade(){
         }
         CHSV color = getLampColor(carLamp(i), LAMP_RUNNING);
         const uint8_t runningVal = color.val;
+        if (runningVal == 0){
+            continue;  // Running is off (a lamp only used for high beams), so there's nothing to fade: it would light up white
+        }
         switch (headlightFade){
             case HEADLIGHTS_FADE_UP:
                 color.val = fadeVal;
