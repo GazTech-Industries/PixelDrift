@@ -619,6 +619,8 @@ throttle split) still reads 0 at rest. A reading outside the middle half of the 
 held), or one that moves while it's measured (a thumb on the stick, from v1.22.0), isn't trusted: at
 power-up the centre saved from an earlier run is used (the middle of the range if there isn't one),
 and on a re-measure the old neutral is kept. Before v1.13.7 the centre was always the middle of the range.
+A steady reading within 100 µs of where the receiver type puts a centred stick (992 for SBUS, 1500 µs
+for the others) is always trusted, so a brake end point turned right down on the transmitter is fine.
 
 **Restarts mid-drive** (from v1.22.0, all receivers): each trusted throttle and steering centre is
 saved in NVS. If the car restarts on its own (a brownout when the battery sags, a crash or a

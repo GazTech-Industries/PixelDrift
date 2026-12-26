@@ -1237,6 +1237,15 @@ struct SerialNeutral {
 static_assert(STEERING < 2 && THROTTLE < 2, "serialNeutral is indexed by channel");
 SerialNeutral serialNeutral[2];   // [STEERING], [THROTTLE]
 
+// True within 100 us of a centred stick, as the receiver type sends it: 992 for SBUS (1.6 counts per
+// us), 1500 us for the others. The same window as a PWM receiver's (PWM_NEUTRAL_MAX_OFF). A reading
+// here is trusted even outside the middle half of the range, because a range can be lopsided: with
+// the brake end point turned down to 30 %, a centred throttle is only 23 % of the way up it.
+bool SerialRC_nearStickCentre(int pulse){
+    const bool sbus = rcProtocol == pixeldrift::RC_PROTO_SBUS;
+    return abs(pulse - (sbus ? 992 : 1500)) <= (sbus ? 160 : 100);
+}
+
 // The neutral in use for CH1 or CH2: the learned one, or the middle of the calibrated range
 // until one is learned (or if a new range no longer has it inside)
 uint16_t SerialRC_neutral(uint8_t ch){
@@ -1277,7 +1286,8 @@ void SerialRC_learnNeutral(){
         if (--n.learnLeft > 0) continue;
         const int avg = n.learnSum / SERIAL_LEARN_FRAMES;
         const int mid = SerialRC_getRangeCenter(ch);
-        const bool centred = abs(avg - mid) <= SerialRC_getRange(ch) / 4;   // the middle half of the range
+        const bool centred = abs(avg - mid) <= SerialRC_getRange(ch) / 4 ||   // the middle half of the range
+                             SerialRC_nearStickCentre(avg);
         const bool steady = n.learnMax - n.learnMin <= SerialRC_steadySpread(ch);
         const char* why = "";
         uint16_t saved = 0;
