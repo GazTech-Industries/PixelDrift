@@ -492,7 +492,7 @@ underglow, whatever the switch says, while the screen is open. See [Underglow](#
 ### RC
 
 - **Receiver**: type (SBUS, Sanwa SSL, PWM) and channel count. Takes effect after a reboot.
-- **Deadband**: throttle and steering, 0 to 30 % of travel.
+- **Centre and deadband**: **Learn the centre at power-up** (on by default; off uses the saved centre, from v1.22.0), and the deadband for throttle and steering, 0 to 30 % of travel.
 - **Channel ranges**: live bars for each channel. **Learn ranges from the transmitter**: move every
   stick, trigger, wheel and switch to both ends, then **Save ranges**. Works for SBUS and Sanwa
   channels and for the PWM inputs. Let go of the sticks before pressing Save: throttle and steering
@@ -550,7 +550,8 @@ underglow, whatever the switch says, while the screen is open. See [Underglow](#
   `pixeldrift-config.json`); **Import** loads one back. The Wi-Fi password is never exported.
 - **Advanced**: edit `config.json` directly.
 - **Hardware** (the controller board, e.g. ESP32-S3 SuperMini) and **Firmware**: the running version
-  and build date, and (from v0.9.0) updates over Wi-Fi.
+  and build date, and (from v0.9.0) updates over Wi-Fi. From v1.22.0, if the car has restarted on its own
+  (brownout, crash, watchdog), how many times and why the last one happened, with **Clear**.
 - **Reboot** and **Factory reset** (rebuilds the settings from `main.cpp`'s defaults; profiles are
   kept).
 
@@ -603,8 +604,23 @@ receiver's: from the first 40 good frames after power-up, and again whenever new
 on the RC page. Throttle and steering are measured from that neutral to each calibrated end, so a
 transmitter whose sticks don't rest exactly half way between the ends (trim, sub-trim, a 7:3
 throttle split) still reads 0 at rest. A reading outside the middle half of the range (a stick
-held) isn't trusted: at power-up the middle of the range is used, and on a re-measure the old
-neutral is kept. Before v1.13.7 the centre was always the middle of the range.
+held), or one that moves while it's measured (a thumb on the stick, from v1.22.0), isn't trusted: at
+power-up the centre saved from an earlier run is used (the middle of the range if there isn't one),
+and on a re-measure the old neutral is kept. Before v1.13.7 the centre was always the middle of the range.
+
+**Restarts mid-drive** (from v1.22.0, all receivers): each trusted throttle and steering centre is
+saved in NVS. If the car restarts on its own (a brownout when the battery sags, a crash or a
+watchdog), it uses the saved centre straight away instead of measuring it again, because the driver's
+thumb is usually still on the throttle. Before v1.22.0 a restart at 20 % throttle made 20 % the new
+centre: brake lights at rest and idle lights at 20 % throttle until the next power-up. Restarts like
+this are counted across power-ups and shown on the Setup page (Hardware card) with the last one's
+reason, so one that happened with Wi-Fi off still shows afterwards.
+
+**Learn the centre at power-up** (RC page, *Centre and deadband* card, `rc.learnCentre`, from v1.22.0,
+all receivers, on by default): turn it off and the car no longer measures the throttle and steering
+centre at power-up. It uses the centre saved the last time it was measured (the middle of the range,
+or 1500 µs for PWM, if none is saved). Saving ranges on the RC page still measures and saves it.
+Read at power-up, so a change applies from the next one.
 
 **Sanwa SSL** uses the `gti::SslRx` decoder (Sanwa_SSL_Decoder). Each 10-byte frame ends in a checksum, and the decoder only takes a frame whose checksum and
 channel values (500 to 2500 µs) are right, so it doesn't have SBUS's problem: after lost bytes it
@@ -1016,7 +1032,7 @@ be read is renamed `/config.bad.json` and replaced with the defaults. Profiles a
 Top-level keys: `ledPowerPin`, `maxBrightness`, `underglowMaxBrightness`, `outputs`
 (`carRgb`, `underglow`, `carRgbw`, `spectator`: `pin`, `chip`, `order`, `count`), `colours`
 (`[h, s, v]` per slot), `lamps` (`name`, `type`, `run`, `fn`, `dark`, optional `pos`), `features`,
-`timings`, `rc` (`protocol`, `channels`, `cal`, `pwmCal`, `pwmWire2`, `deadband`, `reverse`, `aux`), `underglow`
+`timings`, `rc` (`protocol`, `channels`, `cal`, `pwmCal`, `pwmWire2`, `deadband`, `learnCentre`, `reverse`, `aux`), `underglow`
 (`switch`: the effect for positions 1 to 9, `noSwitch`, `brightness`, `speed`, `knob`: `hue` or `brightness`), `wifi` (`suffix`,
 `password`, `apWindowS`; an older `ssid` is read once and turned into `suffix`), `page` (`menu`), `power`,
 `battery` (`cutoff`, `cells`, `cellCutoffMv`, `cal`; kept with the board), `statusLed` (`brightness`), `onboardLed` (`status`, `order`; kept with the board), `ledDriver` and `profile`. The *Advanced* card shows the whole file.
@@ -1034,6 +1050,7 @@ The page talks to the car over a small JSON API (documented at the top of `src/w
 | `POST /api/preview` | Lights-on preview, colour preview, colour-order test, underglow effect preview |
 | `POST /api/identify` | Flash one lamp, or each lamp in turn |
 | `POST /api/exit`, `/api/reboot`, `/api/reset` | Done, reboot, factory reset |
+| `POST /api/restarts` | Clear the count of restarts the car didn't ask for (`unexpectedRestarts` in `/api/status`, v1.22.0+) |
 | `GET /api/update`, `POST /api/update`, `POST /api/rollback` | Firmware update over Wi-Fi (v0.9.0+) |
 
 ---
@@ -1074,6 +1091,7 @@ The serial log runs at 115200 baud over the board's USB port.
 | Brake, reverse or hazards misbehave with the sticks centred | Raise the throttle deadband; learn the channel ranges |
 | Turn signals on the wrong side, or steering / throttle / a switch backwards | *RC > Reverse channels*: reverse that channel |
 | Throttle or steering off-centre at power-up | Leave the sticks centred for the first half second after power-up. Saving learned ranges on the RC page measures the centre again |
+| Throttle centre moved mid-run (brake lights at rest, idle lights part-way up the throttle) | The car probably restarted on its own while driving: see *Setup > Hardware* for the count and reason. From v1.22.0 the centre is kept through such a restart. A brownout points at the supply (battery sag, BEC, wiring) |
 | "No receiver signal" | Check the receiver type and wiring (serial RX pin or GPIO 5/6/7) and that the transmitter is bound. The line under it on the RC screen says whether anything arrives on the RX pin |
 | RC readings stuck low, no "No receiver signal" | Firmware before v1.0.1 could lock onto the wrong byte of the SBUS stream after a settings save (see [SBUS](#receivers)); reboot, and update. On v1.0.1, check the line under the receiver type on the RC screen and the receiver's failsafe setting |
 | Android won't install the app | See [Home-screen app](#home-screen-app) |
@@ -1092,6 +1110,7 @@ src/main.cpp                lights logic, receiver handling, factory defaults (U
 src/config.cpp/.h           config.json, validation, profiles
 src/web.cpp/.h              Wi-Fi access point, web server and API
 src/ota.cpp/.h              firmware updates over Wi-Fi (v0.9.0+)
+src/boot_info.cpp/.h        why the car started, unexpected-restart count, saved throttle/steering centre
 ui/                         index.html (settings), welcome.html, manifest and icons
 tools/embed_ui.py           gzips ui/ into include/ui_*.h at build time
 tools/build_date.py         build date for "Build Ver"

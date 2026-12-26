@@ -392,6 +392,7 @@ void configToJson(const Config& cfg, JsonDocument& doc) {
     JsonObject db = rc["deadband"].to<JsonObject>();
     db["throttle"] = cfg.rc.throttleDeadband;
     db["steering"] = cfg.rc.steeringDeadband;
+    rc["learnCentre"] = cfg.rc.learnCentre;
     JsonArray rev = rc["reverse"].to<JsonArray>();
     for (uint8_t i = 0; i < MAX_RC_CHANNELS; i++) {
         rev.add(cfg.rc.reverse[i]);
@@ -523,6 +524,7 @@ void configFromJson(Config& cfg, JsonVariantConst root) {
     cfg.rc.pwmWire2 = lookup(PWM_WIRE2_NAMES, NUM_PWM_WIRE2, rc["pwmWire2"], cfg.rc.pwmWire2);   // missing: unchanged
     readNum(rc["deadband"]["throttle"], cfg.rc.throttleDeadband);
     readNum(rc["deadband"]["steering"], cfg.rc.steeringDeadband);
+    readNum(rc["learnCentre"], cfg.rc.learnCentre);   // missing (older configs and profiles): unchanged
     JsonArrayConst rev = rc["reverse"];   // missing (older configs and profiles): nothing reversed
     for (uint8_t i = 0; i < MAX_RC_CHANNELS && i < rev.size(); i++) {
         readNum(rev[i], cfg.rc.reverse[i]);
