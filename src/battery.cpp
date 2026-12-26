@@ -20,8 +20,13 @@ constexpr float    REST_RISE_TAU_MS  = 1000.0f;
 constexpr uint32_t CUTOFF_AFTER_MS   = 10000;  // the cutoff reading under the line this long
 constexpr uint16_t HYSTERESIS_MV_PER_CELL = 50;
 constexpr uint16_t LOW_MV_PER_CELL   = 100;    // "low" this close to the cutoff
-constexpr uint16_t CELL_FULL_MV      = 4350;   // a full LiHV cell: cells = voltage / this, rounded up
-constexpr uint16_t CELL_REDETECT_MV  = 300;    // over cells x CELL_FULL_MV by this: count again
+// Up to these it's a 2S, up to the next a 3S, else a 4S. Before it's corrected against a meter, the
+// reading can be out by 0.38 V (the ADC's +/-50 mV) and 1.7% (the divider's 1% resistors), so a full
+// 2S or 3S LiPo (8.4 / 12.6 V) can read 8.93 / 13.20 V: counted as one cell more, it would be cut off
+// as flat. Any higher, and a nearly flat 3S or 4S would be taken for a full pack of one cell less.
+constexpr uint16_t MAX_2S_MV         = 9000;
+constexpr uint16_t MAX_3S_MV         = 13250;
+constexpr uint16_t CELL_REDETECT_MV  = 150;    // over the most for that count by this: count again
 
 uint8_t  sensePin = PIN_NONE;
 float    dividerRatio = 1.0f;   // battery mV per pin mV
@@ -61,10 +66,8 @@ float smooth(float was, float now, float tauMs, uint32_t dtMs) {
 }
 
 uint8_t cellsFor(uint16_t mv) {
-    uint8_t n = uint8_t((mv + CELL_FULL_MV - 1) / CELL_FULL_MV);
-    if (n < BATTERY_CELLS_MIN) n = BATTERY_CELLS_MIN;
-    if (n > BATTERY_CELLS_MAX) n = BATTERY_CELLS_MAX;
-    return n;
+    static_assert(BATTERY_CELLS_MIN == 2 && BATTERY_CELLS_MAX == 4, "cellsFor() tells 2S, 3S and 4S apart");
+    return mv <= MAX_2S_MV ? 2 : mv <= MAX_3S_MV ? 3 : 4;
 }
 
 const char* const STATE_NAMES[NUM_BATTERY_STATES] = { "none", "settling", "ok", "low", "cutting" };
@@ -133,8 +136,8 @@ bool batteryLoop(bool hold) {
         cellsAuto = false;
     }
     else {
-        if (cellsDetected == 0 || restMv > cellsDetected * CELL_FULL_MV + CELL_REDETECT_MV) {
-            const uint8_t n = cellsFor(restMv);
+        const uint8_t n = cellsFor(restMv);
+        if (cellsDetected == 0 || (n > cellsDetected && cellsFor(restMv - CELL_REDETECT_MV) > cellsDetected)) {
             if (n != cellsDetected && logOut) logOut->printf("[battery] %u mV: %uS\n", unsigned(restMv), n);
             cellsDetected = n;
         }
@@ -146,7 +149,7 @@ bool batteryLoop(bool hold) {
     const uint32_t clearMv = cutoffMv + uint32_t(cellsNow) * HYSTERESIS_MV_PER_CELL;
     if (restMv < cutoffMv) {
         if (lowSinceMs == 0) {
-            lowSinceMs = now | 1;   // never 0 while counting
+            lowSinceMs = now != 0 ? now : UINT32_MAX;   // never 0 while counting, and never after `now`
             if (logOut) logOut->printf("[battery] %u mV, under the %lu mV cut-off: %s\n", unsigned(restMv),
                                        (unsigned long)cutoffMv,
                                        cfg.cutoff ? "lights off in 10 s unless it recovers" : "cut-off is switched off");
@@ -155,6 +158,10 @@ bool batteryLoop(bool hold) {
     else if (restMv >= clearMv && lowSinceMs != 0) {
         lowSinceMs = 0;
         if (logOut) logOut->printf("[battery] back to %u mV\n", unsigned(restMv));
+    }
+
+    if (lowSinceMs != 0 && !cfg.cutoff) {
+        lowSinceMs = now != 0 ? now : UINT32_MAX;   // switched off: the full 10 s start when it's switched on
     }
 
     if (lowSinceMs != 0) {
