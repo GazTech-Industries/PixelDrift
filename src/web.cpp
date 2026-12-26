@@ -848,6 +848,7 @@ bool startWifi(const char* why) {
     startDns();
     server.begin();   // the routes stay registered while the server is stopped (webBegin)
 
+    action = ACTION_NONE;   // one that arrived as Wi-Fi went off last time (e.g. a restart) is long out of date
     const uint32_t now = millis();
     apStartMs = now;
     apWindowMs = uint32_t(config.wifi.apWindowS) * 1000;
