@@ -9,8 +9,8 @@
 //   MAJOR a breaking change, e.g. old config.json or profiles no longer load (MINOR and FIX go to 0)
 // The build date comes from tools/build_date.py at build time.
 #define VERSION_MAJOR 1
-#define VERSION_MINOR 20
-#define VERSION_FIX 2
+#define VERSION_MINOR 24
+#define VERSION_FIX 24
 
 #include <Arduino.h>
 #define FASTLED_INTERNAL //Supress FastLED pragma warning
@@ -2157,6 +2157,9 @@ void applyHeadlightFade(){
         }
         CHSV color = getLampColor(carLamp(i), LAMP_RUNNING);
         const uint8_t runningVal = color.val;
+        if (runningVal == 0){
+            continue;  // Running is off (a lamp only used for high beams), so there's nothing to fade: it would light up white
+        }
         switch (headlightFade){
             case HEADLIGHTS_FADE_UP:
                 color.val = fadeVal;
