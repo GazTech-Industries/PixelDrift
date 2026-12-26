@@ -375,7 +375,7 @@ give all the time.
 
 Builds with `BATT_VOLTAGE_LVC` (on by default for `pixeldrift_rev-1_0`, from v1.16.0) measure the battery on
 GPIO9 through the board's 100k / 15k divider. The cells (2S to 4S) are worked out 2 s after the battery is
-connected, or set on *Setup > Battery*. Once the pack has stayed under the **cut-off** (3.40 V a cell by default)
+connected (up to 9.0 V is a 2S, up to 13.25 V a 3S), or set on *Setup > Battery*. Once the pack has stayed under the **cut-off** (3.40 V a cell by default)
 for 10 s, the lights go off, the board's RGB LED flashes red three times, the LED data lines are held low and
 the ESP32 goes into deep sleep. Only switching off and on again (or the reset button) wakes it.
 
