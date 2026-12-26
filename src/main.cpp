@@ -2041,48 +2041,40 @@ void ugCycle(){
 
 // The Steering dimmer: steer right to brighten the underglow, left to dim it. It blinks while held at
 // the brightness limit. The new brightness is saved in config.json once the steering is let go.
+// Past 15 degrees it moves 1 every UG_DIMMER_STEP_MS, past 30 degrees 5.
+const uint32_t UG_DIMMER_STEP_MS = 33;
+
 void ugDimmer(){
     const int16_t limit = pixeldrift::config.underglowMaxBrightness;
-    static int16_t val = ugLevel;
-    static uint16_t dimcount = 0;
-    const uint16_t dimcountlim = 10;
+    static uint32_t lastStepMs = 0;
     static bool limitreached = false;
     static bool limitblink = false;
-    if (val != ugLevel && dimcount == 0){
-        val = ugLevel;   // changed on the page since the dimmer last ran
-    }
+    const uint32_t now = millis();
 
-    if (steeringAngle > 15){
-        dimcount++;
-        if( (val < limit) && (dimcount > dimcountlim) ){
-            val+=1;
-            if (steeringAngle > 30){ val+=4; }
-            if ( val > limit ) { val = limit; }
-            ugLevel = val;
-            dimcount = 0;
-        }
-        if( (val >= limit) && (dimcount > dimcountlim) ){
-            limitreached = true;
-        }
-    }
-    else if (steeringAngle < -15){
-        dimcount++;
-        if( ( val > 0 ) && (dimcount > dimcountlim) ){
-            val-=1;
-            if (steeringAngle < -30){ val-=4; }
-            if ( val < 0 ) { val = 0; }
-            ugLevel = val;
-            dimcount = 0;
-        }
-    }
-    else
-    
-    {
+    if (ugKnobSetsBrightness()){
+        // The underglow knob sets the brightness, so the steering leaves it (and the saved one) alone
         limitreached = false;
-        dimcount = 0;
+        fill_solid(ugleds, ugLedCount, ugKnobColour(ugBrightness()));
+        return;
+    }
+    if (steeringAngle >= -15 && steeringAngle <= 15){
+        limitreached = false;
+        lastStepMs = now;
         if (ugLevel != pixeldrift::config.underglow.brightness){
             pixeldrift::webSetUnderglowBrightness(ugLevel);
             Terminal.printf("Underglow brightness %u saved\n", ugLevel);
+        }
+    }
+    else if (now - lastStepMs >= UG_DIMMER_STEP_MS){
+        lastStepMs = now;
+        const int16_t shown = min<int16_t>(ugLevel, limit);   // so dimming starts from what's showing
+        const int16_t step = (steeringAngle > 30 || steeringAngle < -30) ? 5 : 1;
+        limitreached = steeringAngle > 0 && shown >= limit;
+        if (steeringAngle < 0){
+            ugLevel = max<int16_t>(shown - step, 0);
+        }
+        else if (!limitreached){
+            ugLevel = min<int16_t>(shown + step, limit);
         }
     }
 

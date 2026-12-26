@@ -140,7 +140,8 @@ for every effect, the brightness limit and the effect speed are on the Colours s
 follows the knob; its saturation still comes from the card. An aux channel mapped to **Underglow knob** turns either the Knob colour's hue
 or the brightness of every effect (from off to the limit), picked on the RC screen. The colours' hue and saturation are used; the brightness is the card's. The
 Steering dimmer moves the same brightness, and it is saved in `config.json` when the steering is let
-go (before v1.6.0 it was kept in NVS; the first boot on 1.6.0 moves it across).
+go (before v1.6.0 it was kept in NVS; the first boot on 1.6.0 moves it across). While an underglow knob sets the brightness,
+the Steering dimmer leaves it to the knob.
 
 ### Spectator lights
 
