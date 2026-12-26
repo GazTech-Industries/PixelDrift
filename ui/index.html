@@ -64,6 +64,10 @@ button,select,input,textarea{font:inherit;color:inherit}
 .btn.danger{color:var(--accent-text);border-color:#e9b4ae}
 .btn.dashed{border-style:dashed;border-color:#a9adb4;background:transparent}
 .btn:disabled{opacity:.45;cursor:default}
+/* A file button's input: out of sight, but still there for the keyboard and screen readers */
+label.btn{position:relative}
+input.file{position:absolute;inset:0;width:100%;height:100%;opacity:0;pointer-events:none}
+label.btn:focus-within{outline:2px solid var(--text);outline-offset:2px}
 .row{display:flex;gap:8px}
 .profrow{display:flex;align-items:center;gap:8px;min-height:44px}
 .profrow>span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:15px}
@@ -247,7 +251,7 @@ body.menutop #toast{bottom:calc(24px + env(safe-area-inset-bottom))}
     <p class="hint">Done turns the car's Wi-Fi off and the lights carry on as normal. Switch the car off and on to come back here.</p>
   </div>
   <div class="dark">
-    <div class="carview" id="carView" aria-label="The car from above, with its lamps and underglow in their colours right now"></div>
+    <div class="carview" id="carView"></div>
     <div class="strip" id="tray" hidden></div>
     <div class="specbar" id="specBar" hidden></div>
     <div class="counts" id="counts"></div>
@@ -414,7 +418,7 @@ body.menutop #toast{bottom:calc(24px + env(safe-area-inset-bottom))}
     <h2>Backup</h2>
     <div class="row">
       <a class="btn" id="export" href="/config.json" download>Export settings</a>
-      <label class="btn">Import…<input type="file" id="import" accept=".json,application/json" hidden></label>
+      <label class="btn">Import…<input type="file" id="import" accept=".json,application/json" class="file"></label>
     </div>
     <p class="hint">An export is named after the loaded profile, if there is one. The Wi-Fi password isn't included.</p>
   </div>
@@ -433,7 +437,7 @@ body.menutop #toast{bottom:calc(24px + env(safe-area-inset-bottom))}
     <div class="head"><h2>Firmware</h2><span class="sub" id="fw"></span></div>
     <div class="stack">
       <p class="note" id="fwResult" role="status" hidden></p>
-      <label class="btn" id="fwPick">Choose firmware.bin…<input type="file" id="fwFile" accept=".bin,application/octet-stream" hidden></label>
+      <label class="btn" id="fwPick">Choose firmware.bin…<input type="file" id="fwFile" accept=".bin,application/octet-stream" class="file"></label>
       <div class="stack" id="fwChosen" hidden>
         <p class="hint" id="fwName"></p>
         <button class="btn primary" id="fwInstall" type="button">Install</button>
@@ -737,11 +741,12 @@ async function sendQueued(quiet, again) {
   sending = true;
   triedAt = Date.now();
   if (st) showSaveState();
-  let next = null, refused = false;
+  let next = null, refused = false, outputs = false;
   try {
     while (queued) {
       next = queued;
       queued = null;
+      outputs = outputs || !!next.outputs;
       const r = await api("/api/config", next);
       $("rebootBox").hidden = !r.reboot;
     }
@@ -755,6 +760,23 @@ async function sendQueued(quiet, again) {
     if (st) showSaveState();
   }
   if (refused) reloadCfg();   // the car didn't take it, so show what the car has
+  else if (outputs && !queued) checkPins();
+}
+
+// Two outputs can't share a pin: if one that has just come into use was set to a taken pin, the car gives it
+// its usual pin, or none. Shows the pin it really has, and says so.
+async function checkPins() {
+  let fresh;
+  try { fresh = await api("/api/config"); } catch (e) { return; /* the status poll shows it */ }
+  if (sending || queued) return;   // changed again meanwhile: checked again after that
+  const moved = board.outputs.filter(id => fresh.outputs[id].pin !== cfg.outputs[id].pin);
+  if (!moved.length) return;
+  moved.forEach(id => cfg.outputs[id].pin = fresh.outputs[id].pin);
+  if (tab === "setup") renderSetupSoon();
+  else if (tab === "lamps") renderLamps();
+  toast(moved.map(id => label(OUTPUT_LABELS, id) + (fresh.outputs[id].pin === PIN_NONE
+    ? " has no pin now: its pin was taken. Pick one on Setup."
+    : " moved to " + pinName(fresh.outputs[id].pin) + ": its pin was taken.")).join(" "), true);
 }
 
 // Waits until every change made on the page has reached the car. False if the car can't be reached.
@@ -769,6 +791,7 @@ async function settled() {
   return true;
 }
 const NOT_SENT = "Couldn't reach the car, so the last changes aren't saved yet";
+const UPDATING = "Wait for the firmware update to finish first";
 
 // Re-reads the settings, for when the car changed more than the page asked (a pin it moved, say)
 async function reloadCfg() {
@@ -903,7 +926,9 @@ const ugCount = () => st && st.ugLeds ? st.ugLeds.length / 6 : 0;
 function carView(opts) {
   const guess = guessPositions(), unplaced = [];
   const wheel = (x, y) => svg("rect", {x, y, width: 15, height: 46, rx: 4, fill: "#24272c"});
-  const view = svg("svg", {viewBox: "0 0 " + CAR_W + " " + CAR_H, role: "img"},
+  const view = svg("svg", {viewBox: "0 0 " + CAR_W + " " + CAR_H, role: "img",
+    "aria-label": opts.place ? "The car from above, to place this lamp on"
+      : "The car from above, with its lamps and underglow in their colours right now"},
     wheel(24, 50), wheel(161, 50), wheel(24, 204), wheel(161, 204),
     svg("rect", {x: 36, y: 12, width: 128, height: 276, rx: 34, fill: "#7a808a", stroke: "#a3a9b2", "stroke-width": 1.5}),
     svg("path", {d: "M54 88Q100 74 146 88L138 114Q100 106 62 114Z", fill: "#3a3f46"}),
@@ -1100,8 +1125,9 @@ function batterySetup() {
   const lo = board.batteryCutoffMinMv || 3000, hi = board.batteryCutoffMaxMv || 3800;
   const cutoff = h("input", {type: "number", inputMode: "decimal", value: (b.cellCutoffMv / 1000).toFixed(2),
     min: lo / 1000, max: hi / 1000, step: 0.05, onchange: e => {
-      let mv = Math.round(Number(e.target.value) * 100) * 10;
-      mv = Math.max(lo, Math.min(hi, isNaN(mv) ? b.cellCutoffMv : mv));
+      // Left empty, or not a number: back to what it was, not to the lowest
+      let mv = e.target.value.trim() === "" ? NaN : Math.round(Number(e.target.value) * 100) * 10;
+      mv = isNaN(mv) ? b.cellCutoffMv : Math.max(lo, Math.min(hi, mv));
       e.target.value = (mv / 1000).toFixed(2);
       set({cellCutoffMv: mv});
     }});
@@ -1552,12 +1578,14 @@ async function showUgOnCar(repeat) {
 // The RC screen's list of what each position of an underglow switch does
 function ugPositionRows(i, a) {
   const fx = ugEffects(), sw = cfg.underglow.switch;
-  return h("div", {class: "ugpos"}, Array.from({length: a.positions}, (_, p) => [
-    h("span", {"data-ugpos": i + ":" + p}, "Position " + (p + 1)),
-    select(fx, sw[p] || "off", UG_FX_LABELS, v => {
+  return h("div", {class: "ugpos"}, Array.from({length: a.positions}, (_, p) => {
+    const s = select(fx, sw[p] || "off", UG_FX_LABELS, v => {
       sw[p] = v;
       change({underglow: {switch: sw}});
-    })]).flat());
+    });
+    s.setAttribute("aria-label", "Underglow effect in position " + (p + 1));
+    return [h("span", {"data-ugpos": i + ":" + p}, "Position " + (p + 1)), s];
+  }).flat());
 }
 
 // --- Colours ---
@@ -1793,11 +1821,14 @@ function auxRow(i, pwm) {
     change({rc: {aux: cfg.rc.aux}});
     renderRc();
   });
+  fn.setAttribute("aria-label", "AUX" + (i + 1) + ", what it does");
+  positions.setAttribute("aria-label", "AUX" + (i + 1) + ", number of positions");
   const showPositions = a.fn !== "none" && a.fn !== "underglowHue";
   // The underglow knob turns the Knob colour's hue or the underglow brightness (config.json underglow.knob)
   const knob = a.fn === "underglowHue" && cfg.underglow &&
     select(["hue", "brightness"], cfg.underglow.knob || "hue", {hue: "Turns the hue", brightness: "Turns brightness"},
       v => change({underglow: {knob: v}}));
+  if (knob) knob.setAttribute("aria-label", "AUX" + (i + 1) + ", what the knob turns");
   return h("div", {class: "stack"},
     h("div", {class: "head"}, h("h3", null, "AUX" + (i + 1) + (pwm && twoWire() ? " (second wire)" : " (CH" + (i + (pwm ? 3 : 4)) + ")")), live),
     h("div", {class: showPositions || knob ? "auxsel" : "stack"}, fn, showPositions && positions, knob),
@@ -1832,7 +1863,10 @@ function updateRc() {
       ". Measured as the receiver starts and when ranges are saved, so leave the sticks centred at power-up.";
   const cs = calSpec(rc);
   if (!cs) return;
-  if (learn) cs.now.forEach((v, i) => {
+  // Not while there's no signal (a receiver that isn't on yet reads 0, one in failsafe its failsafe
+  // positions), nor from a PWM wire that has had no pulses
+  if (learn && rc.signal !== false) cs.now.forEach((v, i) => {
+    if (!rc.raw && !v) return;
     learn.lo[i] = Math.min(learn.lo[i], v);
     learn.hi[i] = Math.max(learn.hi[i], v);
   });
@@ -1841,11 +1875,12 @@ function updateRc() {
   $("calState").textContent = learn ? "Learning…" : "";
   $("calBars").replaceChildren(...(cs.order || cs.now.map((v, i) => i)).map(i => {
     const v = cs.now[i];
-    const [a, b] = learn ? [learn.lo[i], learn.hi[i]] : cfg.rc[cs.key][i];
+    const read = !learn || learn.lo[i] <= learn.hi[i];   // false: nothing read from it yet
+    const [a, b] = !learn ? cfg.rc[cs.key][i] : read ? [learn.lo[i], learn.hi[i]] : [cs.min, cs.min];
     return h("div", {class: "barrow"}, h("span", null, cs.names[i]),
       h("div", {class: "track"}, h("b", {class: "band", style: `left:${at(a)}%;width:${at(b) - at(a)}%`}),
         h("i", {style: `left:${at(v)}%`})),
-      h("span", null, a + "–" + b));
+      h("span", null, read ? a + "–" + b : "–"));
   }));
   document.querySelectorAll("[data-aux]").forEach(s => {
     const i = +s.dataset.aux, v = rc.aux && rc.aux[i], a = cfg.rc.aux[i];
@@ -1900,7 +1935,7 @@ function calSpec(rc) {
 $("learn").addEventListener("click", () => {
   const cs = calSpec(st && st.rc);
   if (!cs) return;
-  learn = {lo: cs.now.slice(), hi: cs.now.slice()};
+  learn = {lo: cs.now.map(() => Infinity), hi: cs.now.map(() => -Infinity)};   // filled in by updateRc()
   renderRc();
 });
 $("learnCancel").addEventListener("click", () => {
@@ -1958,9 +1993,11 @@ function pinSelect(current, owner, onpick) {
 
 function numberInput(value, min, max, step, onset) {
   return h("input", {type: "number", inputMode: "numeric", value, min, max, step, onchange: e => {
+    // Left empty, or not a number (which the browser gives as empty): back to what it was, not to 0
+    if (e.target.value.trim() === "") { e.target.value = value; return; }
     let v = Math.round(Number(e.target.value) / step) * step;
     v = Math.max(min, Math.min(max, isNaN(v) ? value : v));
-    e.target.value = v;
+    e.target.value = value = v;
     onset(v);
   }});
 }
@@ -2057,7 +2094,7 @@ async function loadProfiles() {
 // A button that needs a second tap within 4 s: `key` says which one is armed
 function twoTap(key, text, again, act, cls) {
   const armed = profileArmed && profileArmed.key === key;
-  return h("button", {type: "button", class: "btn small" + (cls ? " " + cls : ""), onclick: () => {
+  return h("button", {type: "button", class: "btn small" + (cls ? " " + cls : ""), "data-key": key, onclick: () => {
     if (!(profileArmed && profileArmed.key === key)) {
       if (profileArmed) clearTimeout(profileArmed.timer);
       profileArmed = {key, timer: setTimeout(() => { profileArmed = null; renderProfiles(); }, 4000)};
@@ -2081,7 +2118,22 @@ async function profileDo(body, done) {
   loadProfiles();
 }
 
+// Draws `box` again, keeping the focus on the field or button with the same data-key (and the caret in it), so
+// a redraw by a timer doesn't stop someone typing, and a second press from a keyboard reaches its button
+function keepFocus(box, draw) {
+  const a = document.activeElement, key = box.contains(a) && a.dataset.key;
+  const caret = key && a.matches("input[type=text]") ? [a.selectionStart, a.selectionEnd] : null;
+  draw();
+  const now = key && [...box.querySelectorAll("[data-key]")].find(e => e.dataset.key === key);
+  if (!now) return;
+  now.focus({preventScroll: true});
+  if (caret) now.setSelectionRange(...caret);
+}
+
 function renderProfiles() {
+  keepFocus($("profiles"), drawProfiles);
+}
+function drawProfiles() {
   const box = $("profiles");
   if (!profiles) return box.replaceChildren(h("p", {class: "hint"}, "Reading the profiles…"));
   const cur = (cfg.profile || "").toLowerCase();
@@ -2102,6 +2154,7 @@ function renderProfiles() {
 
   const max = board.maxProfiles || 8;
   const input = h("input", {type: "text", maxLength: board.profileNameLen || 24, autocomplete: "off",
+    "data-key": "name", "aria-label": "Profile name",
     placeholder: "Name, e.g. S15 body", value: profileDraft !== null ? profileDraft : cfg.profile || "",
     oninput: e => profileDraft = e.target.value});
   const save = () => {
@@ -2129,7 +2182,7 @@ function renderProfiles() {
   box.replaceChildren(...rows,
     h("h3", null, "Save these settings as a profile"),
     h("div", {class: "profrow"}, input,
-      h("button", {type: "button", class: "btn small primary", onclick: save}, replacing ? "Tap to replace" : "Save")));
+      h("button", {type: "button", class: "btn small primary", "data-key": "save", onclick: save}, replacing ? "Tap to replace" : "Save")));
   if (replacing) box.append(h("p", {class: "hint"}, "There's already a profile called " + profileArmed.name + ". Tap again to replace it."));
 }
 
@@ -2146,7 +2199,21 @@ function hazardPicker() {
       }}, text))));
 }
 
+// Draws Setup again after a number was typed. Not straight away: a number is set as its field is left, so
+// the tap that left it is still landing on another field or a button. Waits until no field is in use.
+let setupDue = 0;
+function renderSetupSoon() {
+  clearTimeout(setupDue);
+  setupDue = setTimeout(() => {
+    const a = document.activeElement;
+    if (tab !== "setup") return;
+    if ($("outputs").contains(a) && a.matches("input,select")) renderSetupSoon();
+    else renderSetup();
+  }, 400);
+}
+
 function renderSetup() {
+  clearTimeout(setupDue);
   renderProfiles();
   const outs = [];
   const lamps = cfg.lamps.length;
@@ -2154,14 +2221,15 @@ function renderSetup() {
   for (const id of ["carRgbw", "carRgb", "underglow", "spectator"]) {
     const o = cfg.outputs[id];
     const set = c => { change({outputs: {[id]: c}}); renderSetup(); };
+    const setNumber = c => { change({outputs: {[id]: c}}); renderSetupSoon(); };
     let count;
     if (id === "carRgbw") count = numberInput(o.count, 0, lamps, 1, v => {
       change({outputs: {carRgbw: {count: v}, carRgb: {count: lamps - v}}});
-      renderSetup();
+      renderSetupSoon();
     });
     else if (id === "carRgb") count = h("input", {type: "text", value: lamps - cfg.outputs.carRgbw.count + " (the rest)", disabled: true});
-    else if (id === "spectator") count = numberInput(o.count, 0, board.maxSpectator || 20, 1, v => set({count: v}));
-    else count = numberInput(o.count, 0, board.maxUnderglow, 2, v => set({count: v}));
+    else if (id === "spectator") count = numberInput(o.count, 0, board.maxSpectator || 20, 1, v => setNumber({count: v}));
+    else count = numberInput(o.count, 0, board.maxUnderglow, 2, v => setNumber({count: v}));
     const unassigned = o.pin === PIN_NONE;
     outs.push(h("h3", null, label(OUTPUT_LABELS, id) + (!o.count ? " (not used)" : unassigned ? " (unassigned, off)" : "")),
       h("div", {class: "grid2"},
@@ -2169,7 +2237,7 @@ function renderSetup() {
         field("LEDs", count),
         field("Chipset", select(board.chips, o.chip, chipLabels, v => set({chip: v}))),
         field("Colour order", select(board.orders, o.order, null, v => set({order: v}))),
-        field("mA per LED, full white", numberInput(o.mA ?? 0, 0, 255, 1, v => set({mA: v})))));
+        field("mA per LED, full white", numberInput(o.mA ?? 0, 0, 255, 1, v => setNumber({mA: v})))));
     if (o.count > 0 && id !== "carRgbw" && RGBW_CHIPS.includes(o.chip))
       outs.push(h("p", {class: "hint"}, o.chip + " LEDs are RGBW, so they belong on the RGBW part of the car strip. " +
         "Here they'd get 3 bytes each instead of 4 and show the wrong colours."));
@@ -2233,9 +2301,19 @@ function renderSetup() {
     "A spectator turbo flash of 101% never flashes."));
 
   const w = cfg.wifi;
+  // The car sends a password that's set as 8 asterisks, never the password itself. They're all selected
+  // on the way in, so typing replaces them; a new password typed on the end of them is turned down.
+  let ownText = !/\*{3}/.test(w.password);
   const pass = h("input", {type: "password", value: w.password, placeholder: "None (open network)", autocomplete: "new-password",
+    onfocus: e => { if (!ownText) e.target.select(); },
+    oninput: e => { if (!/\*{3}/.test(e.target.value)) ownText = true; },
     onchange: e => {
       const v = e.target.value;
+      if (!ownText && v !== w.password) {
+        toast("Clear the dots first, then type the whole new password", true);
+        e.target.value = w.password;
+        return;
+      }
       if (v && v.length < 8) {
         toast("A password needs 8 or more characters", true);
         e.target.value = w.password;
@@ -2288,6 +2366,8 @@ async function applyJson(text, what) {
   } catch (e) {
     return toast("That isn't valid JSON: " + e.message, true);
   }
+  if (!json || typeof json !== "object" || !Object.keys(json).some(k => k in cfg))
+    return toast("There are no PixelDrift settings in that", true);
   if (!await settled()) return toast(NOT_SENT, true);
   try {
     const r = await api("/api/config", json);
@@ -2358,6 +2438,7 @@ async function post(path) {
 }
 
 $("done").addEventListener("click", async () => {
+  if (updating) return toast(UPDATING, true);
   if (!await settled()) return toast(NOT_SENT, true);
   try {
     await post("/api/exit");
@@ -2373,6 +2454,7 @@ function rebootText() {
 }
 
 document.querySelectorAll("[data-action=reboot]").forEach(b => b.addEventListener("click", async () => {
+  if (updating) return toast(UPDATING, true);
   if (!await settled()) return toast(NOT_SENT, true);
   try {
     await post("/api/reboot");
@@ -2386,6 +2468,7 @@ document.querySelectorAll("[data-action=reboot]").forEach(b => b.addEventListene
 let resetArmed = 0;
 $("reset").addEventListener("click", async () => {
   const b = $("reset");
+  if (updating) return toast(UPDATING, true);
   if (!resetArmed) {
     b.textContent = "Tap again to reset every setting";
     resetArmed = setTimeout(() => { resetArmed = 0; b.textContent = "Factory reset"; }, 4000);
