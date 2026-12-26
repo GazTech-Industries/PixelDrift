@@ -10,7 +10,7 @@
   "pixeldrift_rev-1_0": {
     "order": 2,
     "name": "PixelDrift PCB rev 1.0",
-    "summary": "The PixelDrift carrier board, with a SuperMini mounted on its back.",
+    "summary": "The PixelDrift carrier board, with a SuperMini mounted on top.",
     "detail": "LED outputs on the J17 sockets (GPIO2 to GPIO5), battery monitor and low-voltage cutoff, two PWM wires (GPIO44 and GPIO1).",
     "ota": "pixeldrift_rev-1_0"
   },
