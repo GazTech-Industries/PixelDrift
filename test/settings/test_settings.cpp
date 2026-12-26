@@ -6,17 +6,15 @@
 #include <memory>
 #include <string>
 
-// ArduinoJson takes its memory from here, so a test can make one allocation fail
+// ArduinoJson takes its memory from here, so a test can make one allocation fail (not its realloc()s: most of
+// them shrink a block, which it takes for granted)
 static int failAlloc = -1;   // allocations left before the one that fails; -1: none fails
 static int allocs = 0;       // allocations so far
 static bool allocFails() { allocs++; return failAlloc >= 0 && failAlloc-- == 0; }
 static void* testMalloc(size_t n) { return allocFails() ? nullptr : malloc(n); }
-static void* testRealloc(void* p, size_t n) { return allocFails() ? nullptr : realloc(p, n); }
 #define malloc testMalloc
-#define realloc testRealloc
 #include <ArduinoJson.h>
 #undef malloc
-#undef realloc
 
 #include "../../src/config.cpp"
 
@@ -154,10 +152,9 @@ static void testLowMemory() {
     CHECK(badSettings == 0);
     CHECK(badProfiles == 0);
 
-    // A new profile never takes the place of one that just couldn't be read. (The first five allocations are
-    // skipped: ArduinoJson 7.4.2 itself can crash if one of those fails.)
+    // A new profile never takes the place of one that just couldn't be read
     int lost = 0;
-    for (int n = 5; n < 200; n++) {
+    for (int n = 0; n < 200; n++) {
         newBoard();
         saveProfile("S15", 111);
         failAlloc = n;
